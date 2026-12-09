@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
@@ -47,24 +48,44 @@ class UserController extends Controller
 
     public function update(Request $request, User $user)
     {
-        $request->validate([
-            'name'  => 'required|string|max:100',
+        $validated = $request->validate([
+            'name' => 'required|string|max:100',
             'email' => ['required', 'email', Rule::unique('users')->ignore($user->id)],
-            'role'  => 'required|in:admin,kasir',
+            'role' => 'required|in:admin,kasir',
             'password' => 'nullable|string|min:6|confirmed',
         ]);
 
         $data = [
-            'name'  => $request->name,
-            'email' => $request->email,
-            'role'  => $request->role,
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'role' => $validated['role'],
         ];
 
-        if ($request->filled('password')) {
-            $data['password'] = Hash::make($request->password);
+        if (! empty($validated['password'])) {
+            $data['password'] = Hash::make($validated['password']);
         }
 
-        $user->update($data);
+        $lastAdminPrevented = DB::transaction(function () use ($data, $user) {
+            $admins = User::where('role', 'admin')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id']);
+            $target = User::whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($target->isAdmin() && $data['role'] !== 'admin' && $admins->count() <= 1) {
+                return true;
+            }
+
+            $target->update($data);
+
+            return false;
+        });
+
+        if ($lastAdminPrevented) {
+            return back()->withErrors([
+                'role' => 'Role admin terakhir tidak dapat diturunkan.',
+            ]);
+        }
 
         return redirect()->route('users.index')
             ->with('success', 'User berhasil diperbarui.');
@@ -72,12 +93,33 @@ class UserController extends Controller
 
     public function destroy(User $user)
     {
-        // Jangan hapus diri sendiri
-        if ($user->id === auth()->id()) {
+        $result = DB::transaction(function () use ($user) {
+            $admins = User::where('role', 'admin')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id']);
+            $target = User::whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+
+            if ((int) $target->id === (int) auth()->id()) {
+                return 'self';
+            }
+
+            if ($target->isAdmin() && $admins->count() <= 1) {
+                return 'last-admin';
+            }
+
+            $target->delete();
+
+            return null;
+        });
+
+        if ($result === 'self') {
             return back()->with('error', 'Tidak bisa menghapus akun sendiri.');
         }
 
-        $user->delete();
+        if ($result === 'last-admin') {
+            return back()->with('error', 'Admin terakhir tidak dapat dihapus.');
+        }
 
         return redirect()->route('users.index')
             ->with('success', 'User berhasil dihapus.');

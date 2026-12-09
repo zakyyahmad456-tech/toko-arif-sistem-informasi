@@ -21,6 +21,16 @@ Laravel is a web application framework with expressive, elegant syntax. We belie
 
 Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
+## Toko Arif: Initial Admin
+
+After configuring the application and applying its migrations, create the first administrator with:
+
+```sh
+php artisan app:bootstrap-admin
+```
+
+The command prompts for the admin name, email, and a confirmed password without echoing the password. It refuses to run when an admin already exists. Database seeding does not create default user accounts.
+
 ## Learning Laravel
 
 Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.

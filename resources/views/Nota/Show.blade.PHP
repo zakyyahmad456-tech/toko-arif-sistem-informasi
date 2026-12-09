@@ -21,9 +21,9 @@
                 <a href="{{ route('nota.print', $nota) }}" target="_blank" class="btn btn-primary btn-sm">Cetak</a>
                 @unless($nota->isLocked())
                 <form action="{{ route('nota.destroy', $nota) }}" method="POST"
-                      onsubmit="return confirm('Hapus nota {{ $nota->id_nota }} beserta semua detailnya?')">
+                      onsubmit="return confirm('Batalkan nota {{ $nota->id_nota }} beserta semua detailnya? Stok akan disesuaikan dan histori tetap tersimpan.')">
                     @csrf @method('DELETE')
-                    <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                    <button type="submit" class="btn btn-danger btn-sm">Batalkan</button>
                 </form>
                 @endunless
                 <a href="{{ route('nota.index') }}" class="btn btn-secondary btn-sm">← Kembali</a>
@@ -99,11 +99,10 @@
                                         {{ $d->subtotal_nota }}
                                     )">Edit</button>
 
-                                {{-- Tombol Hapus --}}
                                 <form action="{{ route('detail-nota.destroy', $d->id) }}" method="POST"
-                                      onsubmit="return confirm('Hapus item ini?')">
+                                      onsubmit="return confirm('Batalkan item ini? Perubahan stok akan dicatat di histori.')">
                                     @csrf @method('DELETE')
-                                    <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                    <button type="submit" class="btn btn-danger btn-sm">Batalkan</button>
                                 </form>
                             </div>
                         </td>

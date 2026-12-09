@@ -42,9 +42,9 @@
                 @endif
                 @unless($faktur->isLocked())
                 <form action="{{ route('faktur.destroy', $faktur) }}" method="POST"
-                      onsubmit="return confirm('Hapus faktur {{ $faktur->id_faktur }} beserta semua detailnya?')">
+                      onsubmit="return confirm('Batalkan faktur {{ $faktur->id_faktur }} beserta semua detailnya? Stok akan disesuaikan dan histori tetap tersimpan.')">
                     @csrf @method('DELETE')
-                    <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                    <button type="submit" class="btn btn-danger btn-sm">Batalkan</button>
                 </form>
                 @endunless
                 <a href="{{ route('faktur.index') }}" class="btn btn-secondary btn-sm">← Kembali</a>
@@ -118,11 +118,10 @@
                                         {{ $d->subtotal_faktur }}
                                     )">Edit</button>
 
-                                {{-- Tombol Hapus --}}
                                 <form action="{{ route('detail-faktur.destroy', $d->id) }}" method="POST"
-                                      onsubmit="return confirm('Hapus item ini?')">
+                                      onsubmit="return confirm('Batalkan item ini? Perubahan stok akan dicatat di histori.')">
                                     @csrf @method('DELETE')
-                                    <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                    <button type="submit" class="btn btn-danger btn-sm">Batalkan</button>
                                 </form>
                             </div>
                         </td>

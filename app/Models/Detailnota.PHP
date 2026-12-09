@@ -3,9 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class DetailNota extends Model
 {
+    use SoftDeletes;
+
     protected $table = 'detail_nota';
 
     protected $fillable = [

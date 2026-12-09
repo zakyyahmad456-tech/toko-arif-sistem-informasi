@@ -48,9 +48,9 @@
                                 <span class="badge badge-green" title="File sudah diupload">✓</span>
                             @endif
                             @unless($f->isLocked())
-                            <form action="{{ route('faktur.destroy', $f) }}" method="POST" onsubmit="return confirm('Hapus faktur ini?')">
+                            <form action="{{ route('faktur.destroy', $f) }}" method="POST" onsubmit="return confirm('Batalkan faktur ini? Stok akan disesuaikan dan histori tetap tersimpan.')">
                                 @csrf @method('DELETE')
-                                <button class="btn btn-danger btn-sm">Hapus</button>
+                                <button class="btn btn-danger btn-sm">Batalkan</button>
                             </form>
                             @else
                             <span class="badge" style="background:rgba(107,114,128,0.15);color:#9ca3af;border:1px solid rgba(107,114,128,0.3)">🔒</span>

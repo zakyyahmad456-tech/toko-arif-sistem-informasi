@@ -9,10 +9,10 @@ use App\Models\Pegawai;
 use App\Models\Barang;
 use App\Models\StokMovement;
 use App\Http\Requests\StoreFakturRequest;
+use App\Services\StockMovementReversal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class FakturController extends Controller
 {
@@ -165,6 +165,10 @@ class FakturController extends Controller
 
         DB::transaction(function () use ($validated, $faktur) {
 
+            $faktur = Faktur::whereKey($faktur->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
             $idSupplier = $this->resolveSupplier($validated);
 
             $faktur->update([
@@ -183,38 +187,30 @@ class FakturController extends Controller
             );
     }
 
-    public function destroy(Faktur $faktur)
+    public function destroy(Faktur $faktur, StockMovementReversal $reversals)
     {
-        $fileFaktur = $faktur->file_faktur;
+        DB::transaction(function () use ($faktur, $reversals) {
+            $faktur = Faktur::whereKey($faktur->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        DB::transaction(function () use ($faktur) {
+            $details = $faktur->detailFaktur()
+                ->orderBy('id_barang')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
-            $detailIds = $faktur->detailFaktur()->pluck('id');
-
-            // Cegah penghapusan jika sudah ada riwayat stok.
-            $memilikiRiwayatStok = StokMovement::where(
-                'referensi_tipe',
-                'detail_faktur'
-            )->whereIn('referensi_id', $detailIds)->exists();
-
-            if ($memilikiRiwayatStok) {
-                throw ValidationException::withMessages([
-                    'faktur' =>
-                        'Faktur tidak dapat dihapus karena detailnya memiliki riwayat pergerakan stok.',
-                ]);
+            foreach ($details as $detail) {
+                $reversals->reversePurchase($detail);
+                $detail->delete();
             }
 
-            $faktur->detailFaktur()->delete();
             $faktur->delete();
         });
 
-        if ($fileFaktur) {
-            Storage::disk('public')->delete($fileFaktur);
-        }
-
         return redirect()
             ->route('faktur.index')
-            ->with('success', 'Faktur berhasil dihapus.');
+            ->with('success', 'Faktur berhasil dibatalkan. Stok diperbarui hanya untuk detail yang memiliki movement.');
     }
 
     public function print(Faktur $faktur)
@@ -292,7 +288,8 @@ class FakturController extends Controller
 
     private function generateFakturId(): string
     {
-        $last = Faktur::where('id_faktur', 'like', 'FKT%')
+        $last = Faktur::withTrashed()
+            ->where('id_faktur', 'like', 'FKT%')
             ->orderByRaw(
                 'CAST(SUBSTRING(id_faktur, 4) AS UNSIGNED) DESC'
             )
@@ -311,7 +308,7 @@ class FakturController extends Controller
             STR_PAD_LEFT
         );
 
-        while (Faktur::where('id_faktur', $newId)->exists()) {
+        while (Faktur::withTrashed()->where('id_faktur', $newId)->exists()) {
             $nextNumber++;
 
             $newId = 'FKT' . str_pad(

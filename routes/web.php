@@ -21,7 +21,7 @@ Route::get('/', function () {
 
 // ── Auth ─────────────────────────────────────────────
 Route::get('/login',   [Logincontroller::class, 'showLoginForm'])->name('login');
-Route::post('/login',  [Logincontroller::class, 'login']);
+Route::post('/login',  [Logincontroller::class, 'login'])->middleware('throttle:login');
 Route::post('/logout', [Logincontroller::class, 'logout'])->name('logout');
 
 // ── Protected Routes (semua role bisa akses) ─────────

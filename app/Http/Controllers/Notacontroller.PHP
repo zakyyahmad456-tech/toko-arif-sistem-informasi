@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Pegawai;
 use App\Models\Barang;
 use App\Models\StokMovement;
+use App\Services\StockMovementReversal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -161,8 +162,11 @@ class NotaController extends Controller
         ));
     }
 
-    public function update(Request $request, Nota $nota)
-    {
+    public function update(
+        Request $request,
+        Nota $nota,
+        StockMovementReversal $reversals,
+    ) {
         $validated = $request->validate([
             'tanggal_nota' => 'required|date|before_or_equal:today',
             'id_customer' => 'nullable|exists:customer,id_customer',
@@ -170,76 +174,48 @@ class NotaController extends Controller
             'tanda_terima' => 'nullable|string|max:100',
 
             'items' => 'required|array|min:1',
-            'items.*.id' => 'required|exists:detail_nota,id',
+            'items.*.id' => 'required|distinct|exists:detail_nota,id',
             'items.*.banyaknya' => 'required|integer|min:1',
             'items.*.diskon' => 'nullable|numeric|min:0|max:100',
         ]);
 
-        DB::transaction(function () use ($validated, $nota) {
+        DB::transaction(function () use ($validated, $nota, $reversals) {
 
             $nota = Nota::whereKey($nota->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            foreach ($validated['items'] as $item) {
+            $itemIds = array_column($validated['items'], 'id');
+            $items = collect($validated['items'])
+                ->keyBy(fn (array $item) => (int) $item['id']);
+            $details = $nota->detailNota()
+                ->whereIn('id', $itemIds)
+                ->orderBy('id_barang')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
-                $detail = $nota->detailNota()
-                    ->where('id', $item['id'])
-                    ->lockForUpdate()
-                    ->first();
+            if ($details->count() !== count($itemIds)) {
+                throw ValidationException::withMessages([
+                    'items' => 'Satu atau lebih detail tidak termasuk dalam nota ini.',
+                ]);
+            }
 
-                if (!$detail) {
-                    continue;
+            foreach ($details as $detail) {
+                $item = $items->get((int) $detail->getKey());
+
+                if (!$item) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Detail nota berubah selama proses. Muat ulang sebelum mencoba kembali.',
+                    ]);
                 }
-
-                $movement = StokMovement::where(
-                    'referensi_tipe',
-                    'detail_nota'
-                )
-                    ->where('referensi_id', $detail->id)
-                    ->where('jenis', 'keluar')
-                    ->first();
-
-                $barang = Barang::where(
-                    'id_barang',
-                    $detail->id_barang
-                )->lockForUpdate()->firstOrFail();
 
                 $jumlahBaru = (int) $item['banyaknya'];
-
-                // Transaksi yang sebelumnya memengaruhi stok
-                // harus mengembalikan jumlah lama sebelum dikurangi ulang.
-                if ($movement) {
-
-                    if (!$barang->stok_terverifikasi) {
-                        throw ValidationException::withMessages([
-                            'items' => 'Stok barang belum diverifikasi.',
-                        ]);
-                    }
-
-                    $barang->stok += $movement->jumlah;
-
-                    if ($barang->stok < $jumlahBaru) {
-                        throw ValidationException::withMessages([
-                            'items' => 'Stok ' . $barang->nama_barang .
-                                ' tidak mencukupi untuk perubahan nota.',
-                        ]);
-                    }
-
-                    $stokSebelum = $barang->stok;
-                    $stokSesudah = $stokSebelum - $jumlahBaru;
-
-                    $barang->update([
-                        'stok' => $stokSesudah,
-                    ]);
-
-                    $movement->update([
-                        'jumlah' => $jumlahBaru,
-                        'stok_sebelum' => $stokSebelum,
-                        'stok_sesudah' => $stokSesudah,
-                        'keterangan' => 'Penjualan detail nota #' . $detail->id,
-                    ]);
-                }
+                $barang = $reversals->adjustSale(
+                    $detail,
+                    (string) $detail->id_barang,
+                    $jumlahBaru,
+                );
 
                 $diskon = (float) ($item['diskon'] ?? 0);
 
@@ -269,49 +245,22 @@ class NotaController extends Controller
             ->with('success', 'Nota berhasil diperbarui.');
     }
 
-    public function destroy(Nota $nota)
+    public function destroy(Nota $nota, StockMovementReversal $reversals)
     {
-        DB::transaction(function () use ($nota) {
+        DB::transaction(function () use ($nota, $reversals) {
 
             $nota = Nota::whereKey($nota->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
             $details = $nota->detailNota()
+                ->orderBy('id_barang')
+                ->orderBy('id')
                 ->lockForUpdate()
                 ->get();
 
             foreach ($details as $detail) {
-
-                $movement = StokMovement::where(
-                    'referensi_tipe',
-                    'detail_nota'
-                )
-                    ->where('referensi_id', $detail->id)
-                    ->where('jenis', 'keluar')
-                    ->first();
-
-                if ($movement) {
-
-                    $barang = Barang::where(
-                        'id_barang',
-                        $movement->id_barang
-                    )->lockForUpdate()->firstOrFail();
-
-                    $stokSebelum = $barang->stok;
-                    $stokSesudah = $stokSebelum + $movement->jumlah;
-
-                    $barang->update([
-                        'stok' => $stokSesudah,
-                    ]);
-
-                    $movement->update([
-                        'jenis' => 'masuk',
-                        'stok_sebelum' => $stokSebelum,
-                        'stok_sesudah' => $stokSesudah,
-                        'keterangan' => 'Pembatalan nota #' . $detail->id,
-                    ]);
-                }
+                $reversals->reverseSale($detail);
 
                 $detail->delete();
             }
@@ -321,7 +270,7 @@ class NotaController extends Controller
 
         return redirect()
             ->route('nota.index')
-            ->with('success', 'Nota berhasil dihapus dan stok dikembalikan.');
+            ->with('success', 'Nota berhasil dibatalkan. Stok diperbarui hanya untuk detail yang memiliki movement.');
     }
 
     public function print(Nota $nota)
@@ -333,7 +282,8 @@ class NotaController extends Controller
 
     private function generateNotaId(): string
     {
-        $last = Nota::where('id_nota', 'like', 'NTA%')
+        $last = Nota::withTrashed()
+            ->where('id_nota', 'like', 'NTA%')
             ->orderByRaw(
                 'CAST(SUBSTRING(id_nota, 4) AS UNSIGNED) DESC'
             )
@@ -354,7 +304,7 @@ class NotaController extends Controller
             );
 
             $nextNumber++;
-        } while (Nota::where('id_nota', $newId)->exists());
+        } while (Nota::withTrashed()->where('id_nota', $newId)->exists());
 
         return $newId;
     }

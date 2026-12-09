@@ -17,10 +17,21 @@ class StokMovement extends Model
         'keterangan',
         'referensi_tipe',
         'referensi_id',
+        'dibalik_dari_id',
     ];
 
     public function barang()
     {
         return $this->belongsTo(Barang::class, 'id_barang', 'id_barang');
+    }
+
+    public function dibalikDari()
+    {
+        return $this->belongsTo(self::class, 'dibalik_dari_id');
+    }
+
+    public function pembalikan()
+    {
+        return $this->hasOne(self::class, 'dibalik_dari_id');
     }
 }

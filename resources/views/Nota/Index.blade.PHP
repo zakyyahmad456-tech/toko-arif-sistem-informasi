@@ -40,9 +40,9 @@
                             @endunless
                             <a href="{{ route('nota.print', $n) }}" target="_blank" class="btn btn-primary btn-sm">Cetak</a>
                             @unless($n->isLocked())
-                            <form action="{{ route('nota.destroy', $n) }}" method="POST" onsubmit="return confirm('Hapus nota ini?')">
+                            <form action="{{ route('nota.destroy', $n) }}" method="POST" onsubmit="return confirm('Batalkan nota ini? Stok akan disesuaikan dan histori tetap tersimpan.')">
                                 @csrf @method('DELETE')
-                                <button class="btn btn-danger btn-sm">Hapus</button>
+                                <button class="btn btn-danger btn-sm">Batalkan</button>
                             </form>
                             @else
                             <span class="badge" style="background:rgba(107,114,128,0.15);color:#9ca3af;border:1px solid rgba(107,114,128,0.3)">🔒</span>

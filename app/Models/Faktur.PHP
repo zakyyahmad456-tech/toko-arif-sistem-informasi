@@ -4,9 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Faktur extends Model
 {
+    use SoftDeletes;
+
     protected $table      = 'faktur';
     protected $primaryKey = 'id_faktur';
     public    $incrementing = false;

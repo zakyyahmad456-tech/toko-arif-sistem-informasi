@@ -6,6 +6,7 @@ use App\Models\DetailFaktur;
 use App\Models\Faktur;
 use App\Models\Barang;
 use App\Models\StokMovement;
+use App\Services\StockMovementReversal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -37,6 +38,10 @@ class DetailFakturController extends Controller
         ]);
 
         $faktur = DB::transaction(function () use ($validated) {
+
+            $faktur = Faktur::whereKey($validated['id_faktur'])
+                ->lockForUpdate()
+                ->firstOrFail();
 
             $barang = Barang::where('id_barang', $validated['id_barang'])
                 ->lockForUpdate()
@@ -76,8 +81,6 @@ class DetailFakturController extends Controller
                 ]);
             }
 
-            $faktur = Faktur::findOrFail($validated['id_faktur']);
-
             $faktur->total_jumlah_faktur =
                 $faktur->detailFaktur()->sum('subtotal_faktur');
 
@@ -102,8 +105,11 @@ class DetailFakturController extends Controller
         );
     }
 
-    public function update(Request $request, DetailFaktur $detailFaktur)
-    {
+    public function update(
+        Request $request,
+        DetailFaktur $detailFaktur,
+        StockMovementReversal $reversals,
+    ) {
         $validated = $request->validate([
             'id_faktur'  => 'required|exists:faktur,id_faktur',
             'id_barang'  => 'required|exists:barang,id_barang',
@@ -111,91 +117,49 @@ class DetailFakturController extends Controller
             'harga_beli' => 'required|numeric|min:0',
         ]);
 
-        $faktur = DB::transaction(function () use ($validated, $detailFaktur) {
+        $idFakturAsal = $detailFaktur->id_faktur;
+
+        $faktur = DB::transaction(function () use (
+            $validated,
+            $detailFaktur,
+            $idFakturAsal,
+            $reversals
+        ) {
+
+            $idFakturDikunci = array_values(array_unique([
+                $idFakturAsal,
+                $validated['id_faktur'],
+            ]));
+
+            $fakturs = Faktur::whereIn('id_faktur', $idFakturDikunci)
+                ->orderBy('id_faktur')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id_faktur');
+
+            if ($fakturs->count() !== count($idFakturDikunci)) {
+                throw ValidationException::withMessages([
+                    'id_faktur' => 'Faktur sudah tidak tersedia untuk diperbarui.',
+                ]);
+            }
 
             $detail = DetailFaktur::whereKey($detailFaktur->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $idFakturLama = $detail->id_faktur;
-
-            // Cari movement pembelian yang masih aktif.
-            $movement = StokMovement::where('referensi_tipe', 'detail_faktur')
-                ->where('referensi_id', $detail->id)
-                ->where('jenis', 'masuk')
-                ->first();
-
-            $barangLamaId = $detail->id_barang;
-            $barangBaruId = $validated['id_barang'];
-
-            // Kunci barang berdasarkan urutan ID untuk mengurangi risiko deadlock.
-            $barangs = Barang::whereIn('id_barang', array_unique([
-                $barangLamaId,
-                $barangBaruId,
-            ]))
-                ->orderBy('id_barang')
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id_barang');
-
-            $barangBaru = $barangs->get($barangBaruId);
-
-            if (!$barangBaru) {
+            if (!$fakturs->has($detail->id_faktur)) {
                 throw ValidationException::withMessages([
-                    'id_barang' => 'Barang tidak ditemukan.',
+                    'id_faktur' => 'Detail faktur berubah selama proses. Muat ulang sebelum mencoba kembali.',
                 ]);
             }
 
-            // Koreksi stok hanya jika pembelian sebelumnya memang
-            // sudah memengaruhi stok.
-            if ($movement) {
-
-                $barangLama = $barangs->get($movement->id_barang);
-
-                if (!$barangLama || !$barangLama->stok_terverifikasi) {
-                    throw ValidationException::withMessages([
-                        'id_barang' => 'Stok barang lama belum terverifikasi.',
-                    ]);
-                }
-
-                if (!$barangBaru->stok_terverifikasi) {
-                    throw ValidationException::withMessages([
-                        'id_barang' => 'Stok barang baru belum terverifikasi.',
-                    ]);
-                }
-
-                // Keluarkan kembali jumlah pembelian lama.
-                if ($barangLama->stok < $movement->jumlah) {
-                    throw ValidationException::withMessages([
-                        'quantity' => 'Pembelian tidak dapat diubah karena sebagian stok sudah terpakai.',
-                    ]);
-                }
-
-                $barangLama->stok -= $movement->jumlah;
-                $barangLama->save();
-
-                // Tambahkan jumlah pembelian yang baru.
-                $quantityBaru = (int) $validated['quantity'];
-
-                $stokSebelum = $barangBaru->stok;
-                $stokSesudah = $stokSebelum + $quantityBaru;
-
-                $barangBaru->update([
-                    'stok' => $stokSesudah,
-                ]);
-
-                // Perbarui movement yang terhubung dengan detail pembelian.
-                $movement->update([
-                    'id_barang'    => $barangBaru->id_barang,
-                    'jenis'        => 'masuk',
-                    'jumlah'       => $quantityBaru,
-                    'stok_sebelum' => $stokSebelum,
-                    'stok_sesudah' => $stokSesudah,
-                    'keterangan'   => 'Pembelian detail faktur #' . $detail->id,
-                ]);
-            }
-
+            $idFakturLama = $detail->id_faktur;
             $quantity = (int) $validated['quantity'];
+            $barangBaru = $reversals->adjustPurchase(
+                $detail,
+                (string) $validated['id_barang'],
+                $quantity,
+            );
             $hargaBeli = $validated['harga_beli'];
             $subtotal = $quantity * $hargaBeli;
 
@@ -235,67 +199,29 @@ class DetailFakturController extends Controller
             ->with('success', 'Detail pembelian berhasil diperbarui.');
     }
 
-    public function destroy(DetailFaktur $detailFaktur)
+    public function destroy(DetailFaktur $detailFaktur, StockMovementReversal $reversals)
     {
         $idFaktur = $detailFaktur->id_faktur;
 
-        DB::transaction(function () use ($detailFaktur, $idFaktur) {
+        DB::transaction(function () use ($detailFaktur, $idFaktur, $reversals) {
 
-            $detail = DetailFaktur::whereKey($detailFaktur->getKey())
+            $faktur = Faktur::whereKey($idFaktur)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $movement = StokMovement::where('referensi_tipe', 'detail_faktur')
-                ->where('referensi_id', $detail->id)
-                ->where('jenis', 'masuk')
-                ->first();
+            $detail = $faktur->detailFaktur()
+                ->whereKey($detailFaktur->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
 
-            // Kurangi stok hanya jika pembelian sebelumnya
-            // memang sudah menambah stok.
-            if ($movement) {
-
-                $barang = Barang::where('id_barang', $movement->id_barang)
-                    ->lockForUpdate()
-                    ->firstOrFail();
-
-                if (!$barang->stok_terverifikasi) {
-                    throw ValidationException::withMessages([
-                        'stok' => 'Stok barang belum terverifikasi. Penghapusan dibatalkan.',
-                    ]);
-                }
-
-                if ($barang->stok < $movement->jumlah) {
-                    throw ValidationException::withMessages([
-                        'stok' => 'Pembelian tidak dapat dihapus karena sebagian stok sudah terpakai.',
-                    ]);
-                }
-
-                $stokSebelum = $barang->stok;
-                $stokSesudah = $stokSebelum - $movement->jumlah;
-
-                $barang->update([
-                    'stok' => $stokSesudah,
-                ]);
-
-                // Simpan catatan pembatalan pembelian.
-                $movement->update([
-                    'jenis'        => 'keluar',
-                    'stok_sebelum' => $stokSebelum,
-                    'stok_sesudah' => $stokSesudah,
-                    'keterangan'   => 'Pembatalan pembelian detail faktur #' . $detail->id,
-                ]);
-            }
+            $reversals->reversePurchase($detail);
 
             $detail->delete();
 
-            $faktur = Faktur::find($idFaktur);
+            $faktur->total_jumlah_faktur =
+                $faktur->detailFaktur()->sum('subtotal_faktur');
 
-            if ($faktur) {
-                $faktur->total_jumlah_faktur =
-                    $faktur->detailFaktur()->sum('subtotal_faktur');
-
-                $faktur->save();
-            }
+            $faktur->save();
         });
 
         $faktur = Faktur::find($idFaktur);
@@ -303,11 +229,11 @@ class DetailFakturController extends Controller
         if ($faktur) {
             return redirect()
                 ->route('faktur.show', $faktur)
-                ->with('success', 'Item pembelian berhasil dihapus.');
+                ->with('success', 'Item pembelian berhasil dibatalkan.');
         }
 
         return redirect()
             ->route('faktur.index')
-            ->with('success', 'Item pembelian berhasil dihapus.');
+            ->with('success', 'Item pembelian berhasil dibatalkan.');
     }
 }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Barang;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class BarangController extends Controller
 {
@@ -20,14 +21,16 @@ class BarangController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'id_barang'   => 'required|string|max:10|unique:barang,id_barang',
             'nama_barang' => 'required|string|max:100',
             'harga'       => 'required|numeric|min:0',
-            'satuan'      => 'nullable|string|max:20',
+            'disc'         => 'sometimes|numeric|min:0|max:999.99',
+            'satuan'       => 'nullable|string|max:20',
+            'stok_minimum' => 'sometimes|integer|min:0',
         ]);
 
-        Barang::create($request->all());
+        Barang::create($validated);
 
         return redirect()->route('barang.index')->with('success', 'Barang berhasil ditambahkan.');
     }
@@ -44,20 +47,43 @@ class BarangController extends Controller
 
     public function update(Request $request, Barang $barang)
     {
-        $request->validate([
+        $validated = $request->validate([
             'nama_barang' => 'required|string|max:100',
             'harga'       => 'required|numeric|min:0',
-            'satuan'      => 'nullable|string|max:20',
+            'disc'         => 'sometimes|numeric|min:0|max:999.99',
+            'satuan'       => 'nullable|string|max:20',
+            'stok_minimum' => 'sometimes|integer|min:0',
         ]);
 
-        $barang->update($request->all());
+        $barang->update($validated);
 
         return redirect()->route('barang.index')->with('success', 'Barang berhasil diperbarui.');
     }
 
     public function destroy(Barang $barang)
     {
-        $barang->delete();
+        $hasHistory = DB::transaction(function () use ($barang) {
+            $barang = Barang::whereKey($barang->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (
+                $barang->detailNota()->exists()
+                || $barang->detailFaktur()->exists()
+                || $barang->stokMovements()->exists()
+            ) {
+                return true;
+            }
+
+            $barang->delete();
+
+            return false;
+        });
+
+        if ($hasHistory) {
+            return back()->with('error', 'Barang tidak dapat dihapus karena masih memiliki riwayat transaksi atau pergerakan stok.');
+        }
+
         return redirect()->route('barang.index')->with('success', 'Barang berhasil dihapus.');
     }
 }
