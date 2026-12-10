@@ -60,6 +60,10 @@ class InventoryTransactionAuditTest extends TestCase
             ->assertRedirect(route('supplier.index'))
             ->assertSessionHas('error');
 
+        $this->get(route('supplier.index'))
+            ->assertOk()
+            ->assertSee('Supplier tidak dapat dihapus karena masih memiliki riwayat faktur pembelian.');
+
         $this->assertDatabaseHas('supplier', ['id_supplier' => $supplier->id_supplier]);
         $this->assertDatabaseHas('faktur', ['id_faktur' => $faktur->id_faktur]);
 

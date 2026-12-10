@@ -1,6 +1,17 @@
 @extends('layouts.app')
 @section('title', 'Buat Nota Penjualan')
 
+@push('styles')
+<style>
+    @media (max-width: 760px) {
+        #nota-form > div { grid-template-columns: minmax(0, 1fr) !important; }
+        #nota-form > div > .card { position: static !important; }
+        #items-container { overflow-x: auto; }
+        #items-container .item-row { min-width: 500px; }
+    }
+</style>
+@endpush
+
 @section('content')
 <form action="{{ route('nota.store') }}" method="POST" id="nota-form">
 @csrf

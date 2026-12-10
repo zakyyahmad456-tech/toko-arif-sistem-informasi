@@ -1,6 +1,15 @@
 @extends('layouts.app')
 @section('title', 'Buat Faktur Pembelian')
 
+@push('styles')
+<style>
+    @media (max-width: 760px) {
+        form[action="{{ route('faktur.store') }}"] > div { grid-template-columns: minmax(0, 1fr) !important; }
+        form[action="{{ route('faktur.store') }}"] > div > .card { position: static !important; }
+    }
+</style>
+@endpush
+
 @section('content')
 <form action="{{ route('faktur.store') }}" method="POST">
     @csrf

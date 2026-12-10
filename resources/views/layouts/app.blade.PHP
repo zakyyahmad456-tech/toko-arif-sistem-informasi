@@ -613,6 +613,35 @@
         .mb-3        { margin-bottom: 12px; }
         .mb-4        { margin-bottom: 16px; }
         .w-full      { width: 100%; }
+
+        @media (max-width: 760px) {
+            body { display: block; }
+            .sidebar {
+                position: relative;
+                width: 100%;
+                max-height: 42vh;
+                top: auto;
+                bottom: auto;
+                border-right: 0;
+                border-bottom: 1px solid var(--border);
+            }
+            .sidebar-brand { padding: 12px 16px; }
+            .sidebar-nav {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+                padding: 12px;
+            }
+            .nav-section { min-width: 0; margin-bottom: 0; }
+            .nav-section-label { font-size: 9px; }
+            .nav-item { min-width: 0; padding: 8px; font-size: 12px; }
+            .main { min-height: 58vh; margin-left: 0; }
+            .topbar { padding: 0 12px; }
+            .topbar-right { min-width: 0; gap: 6px; }
+            .date-pill { display: none; }
+            .content { padding: 14px; }
+            .card-header { flex-wrap: wrap; gap: 8px; }
+        }
     </style>
 </head>
 <body>
@@ -780,6 +809,13 @@
             <div class="alert alert-success">
                 <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                 {{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('error'))
+            <div class="alert alert-danger" role="alert">
+                <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                {{ session('error') }}
             </div>
         @endif
 
