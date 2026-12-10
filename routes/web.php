@@ -10,6 +10,7 @@ use App\Http\Controllers\Fakturcontroller;
 use App\Http\Controllers\Logincontroller;
 use App\Http\Controllers\Notacontroller;
 use App\Http\Controllers\Pegawaicontroller;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RestockPlanController;
 use App\Http\Controllers\StokController;
 use App\Http\Controllers\Suppliercontroller;
@@ -57,6 +58,11 @@ Route::middleware('auth')->group(function () {
 
     // ── Admin Only ────────────────────────────────────
     Route::middleware('admin')->group(function () {
+
+        Route::get('/laporan', [ReportController::class, 'index'])->name('reports.index');
+        Route::get('/laporan/ekspor/{format}', [ReportController::class, 'export'])
+            ->whereIn('format', ['pdf', 'excel'])
+            ->name('reports.export');
 
         Route::get('/analisis-persediaan', [AnalisisPersediaanController::class, 'index'])
             ->name('persediaan.analisis');

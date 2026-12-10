@@ -69,11 +69,11 @@
 
 @push('scripts')
 <!-- Modal Upload Faktur -->
-<div id="modal-upload" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;">
-    <div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:28px;width:90%;max-width:420px;box-shadow:0 24px 48px rgba(0,0,0,0.4);">
+<div id="modal-upload" class="modal-overlay" aria-hidden="true">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-upload-title">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
-            <h3 style="font-size:15px;font-weight:700;">Upload File Faktur</h3>
-            <button onclick="closeUpload()" style="background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer;line-height:1">&times;</button>
+            <h3 id="modal-upload-title" style="font-size:15px;font-weight:700;">Upload File Faktur</h3>
+            <button type="button" onclick="closeUpload()" aria-label="Tutup" style="background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer;line-height:1">&times;</button>
         </div>
         <form id="form-upload" method="POST" enctype="multipart/form-data">
             @csrf
@@ -97,13 +97,20 @@ function openUpload(idFaktur) {
     const modal = document.getElementById('modal-upload');
     document.getElementById('form-upload').action = '/faktur/' + idFaktur + '/upload';
     document.getElementById('input-file').value = '';
-    modal.style.display = 'flex';
+    modal.classList.add('is-open');
+    modal.setAttribute('aria-hidden', 'false');
+    document.getElementById('input-file').focus();
 }
 function closeUpload() {
-    document.getElementById('modal-upload').style.display = 'none';
+    const modal = document.getElementById('modal-upload');
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden', 'true');
 }
 document.getElementById('modal-upload').addEventListener('click', function(e) {
     if (e.target === this) closeUpload();
+});
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeUpload();
 });
 </script>
 @endpush

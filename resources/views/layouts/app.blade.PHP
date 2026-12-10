@@ -169,6 +169,14 @@
             color: var(--text);
         }
 
+        .nav-item:focus-visible,
+        .theme-toggle:focus-visible,
+        .btn:focus-visible,
+        .page-link:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
         .nav-item.active {
             background: rgba(245,166,35,0.13);
             color: var(--accent);
@@ -182,6 +190,31 @@
             flex-shrink: 0;
             opacity: 0.7;
         }
+
+        .sidebar-account { padding: 12px 10px; border-top: 1px solid var(--border); margin-top: auto; }
+        .sidebar-user { padding: 10px; border-radius: 9px; background: var(--bg3); border: 1px solid var(--border); }
+        .sidebar-user-name { margin-bottom: 2px; color: var(--text); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sidebar-user-email { margin-bottom: 6px; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sidebar-user-role { display: inline-block; margin-bottom: 8px; padding: 2px 8px; border-radius: 20px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+        .sidebar-user-role.admin { background: rgba(245,166,35,.12); color: var(--accent); }
+        .sidebar-user-role.cashier { background: rgba(34,197,94,.12); color: var(--green); }
+        .sidebar-logout {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 6px 9px;
+            background: rgba(239,68,68,.08);
+            color: #f87171;
+            border: 1px solid rgba(239,68,68,.18);
+            border-radius: 7px;
+            font-size: 12.5px;
+            font-weight: 600;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            cursor: pointer;
+            transition: background .15s;
+        }
+        .sidebar-logout:hover { background: rgba(239,68,68,.16); }
 
         /* ════════════════════════════════
            MAIN
@@ -263,6 +296,30 @@
             color: #f87171;
         }
 
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 999;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            background: rgba(0,0,0,.62);
+        }
+
+        .modal-overlay.is-open { display: flex; }
+
+        .modal-dialog {
+            width: min(420px, 100%);
+            max-height: calc(100vh - 32px);
+            overflow-y: auto;
+            padding: 24px;
+            background: var(--bg2);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            box-shadow: 0 24px 48px rgba(0,0,0,.4);
+        }
+
         /* ════════════════════════════════
            BUTTONS
         ════════════════════════════════ */
@@ -290,6 +347,7 @@
         .btn-danger { background: rgba(239,68,68,0.12); color: var(--red); border: 1px solid rgba(239,68,68,0.25); }
         .btn-danger:hover { background: rgba(239,68,68,0.22); }
         .btn-sm { padding: 5px 11px; font-size: 12px; }
+        .btn:disabled, button:disabled { opacity: .55; cursor: not-allowed; }
 
         /* ════════════════════════════════
            CARDS / PANELS
@@ -307,6 +365,7 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 10px;
         }
 
         .card-title { font-weight: 700; font-size: 14px; }
@@ -513,8 +572,11 @@
         }
 
         input[type="text"],
+        input[type="email"],
+        input[type="password"],
         input[type="number"],
         input[type="date"],
+        input[type="file"],
         select,
         textarea {
             width: 100%;
@@ -535,6 +597,9 @@
         }
 
         select option { background: var(--bg3); }
+        input:disabled, select:disabled, textarea:disabled { opacity: .65; cursor: not-allowed; }
+        input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+        textarea { min-height: 90px; resize: vertical; }
 
         .form-row {
             display: grid;
@@ -608,18 +673,23 @@
         .items-center { align-items: center; }
         .justify-between { justify-content: space-between; }
         .font-mono   { font-family: 'Courier New', monospace; }
+        .flex        { display: flex; flex-wrap: wrap; align-items: center; }
         .mt-3        { margin-top: 12px; }
         .mt-4        { margin-top: 16px; }
         .mb-3        { margin-bottom: 12px; }
         .mb-4        { margin-bottom: 16px; }
         .w-full      { width: 100%; }
 
+        @media (max-width: 1050px) {
+            .content { padding: 20px; }
+        }
+
         @media (max-width: 760px) {
             body { display: block; }
             .sidebar {
                 position: relative;
                 width: 100%;
-                max-height: 42vh;
+                max-height: none;
                 top: auto;
                 bottom: auto;
                 border-right: 0;
@@ -627,20 +697,40 @@
             }
             .sidebar-brand { padding: 12px 16px; }
             .sidebar-nav {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                gap: 8px;
-                padding: 12px;
+                display: flex;
+                gap: 6px;
+                padding: 8px 12px;
+                max-height: 58px;
+                overflow-x: auto;
+                overflow-y: hidden;
+                border-bottom: 1px solid var(--border);
             }
-            .nav-section { min-width: 0; margin-bottom: 0; }
-            .nav-section-label { font-size: 9px; }
-            .nav-item { min-width: 0; padding: 8px; font-size: 12px; }
+            .nav-section { display: contents; }
+            .nav-section-label { display: none; }
+            .nav-item { flex: 0 0 auto; width: auto; padding: 8px 10px; font-size: 12px; }
+            .sidebar-account { padding: 8px 12px; margin-top: 0; }
+            .sidebar-user { display: flex; align-items: center; gap: 10px; padding: 7px 9px; }
+            .sidebar-user-info { flex: 1; min-width: 0; }
+            .sidebar-user-name { margin: 0; }
+            .sidebar-user-email, .sidebar-user-role { display: none; }
+            .sidebar-user form { flex: 0 0 auto; }
+            .sidebar-logout { width: auto; }
             .main { min-height: 58vh; margin-left: 0; }
             .topbar { padding: 0 12px; }
             .topbar-right { min-width: 0; gap: 6px; }
             .date-pill { display: none; }
             .content { padding: 14px; }
             .card-header { flex-wrap: wrap; gap: 8px; }
+            .table-wrap { overscroll-behavior-x: contain; }
+            .form-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+        }
+
+        @media (max-width: 420px) {
+            .topbar { height: 48px; }
+            .page-title { font-size: 13px; }
+            .content { padding: 11px; }
+            .card-body { padding: 14px; }
+            .btn { white-space: normal; }
         }
     </style>
 </head>
@@ -688,6 +778,14 @@
                           d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7"/>
                 </svg>
                 Analisis Persediaan
+            </a>
+
+            <a href="{{ route('reports.index') }}" class="nav-item {{ request()->routeIs('reports.*') ? 'active' : '' }}">
+                <svg class="nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7"/>
+                </svg>
+                Laporan
             </a>
 
             <a href="{{ route('restock-plans.index') }}" class="nav-item {{ request()->routeIs('restock-plans.*') ? 'active' : '' }}">
@@ -744,43 +842,24 @@
     </nav>
 
     <!-- ── User & Logout ── -->
-    <div style="padding:12px 10px;border-top:1px solid var(--border);margin-top:auto">
-        <div style="padding:10px 10px 8px;border-radius:9px;background:var(--bg3);border:1px solid var(--border)">
-            <div style="font-size:12px;font-weight:600;color:var(--text);margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+    <div class="sidebar-account">
+        <div class="sidebar-user">
+            <div class="sidebar-user-info">
+                <div class="sidebar-user-name">
                 {{ Auth::user()->name ?? 'Admin' }}
-            </div>
-
-            <div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:6px">
+                </div>
+                <div class="sidebar-user-email">
                 {{ Auth::user()->email ?? '' }}
+                </div>
             </div>
 
-            <div style="margin-bottom:8px">
-                @if(Auth::user()->isAdmin())
-                    <span style="display:inline-block;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700;background:rgba(245,166,35,0.12);color:var(--accent);text-transform:uppercase;letter-spacing:.5px">Admin</span>
-                @else
-                    <span style="display:inline-block;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700;background:rgba(34,197,94,0.12);color:var(--green);text-transform:uppercase;letter-spacing:.5px">Kasir</span>
-                @endif
-            </div>
+            <span class="sidebar-user-role {{ Auth::user()->isAdmin() ? 'admin' : 'cashier' }}">
+                {{ Auth::user()->isAdmin() ? 'Admin' : 'Kasir' }}
+            </span>
 
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
-                <button type="submit" style="
-                    width:100%;
-                    display:flex;
-                    align-items:center;
-                    gap:7px;
-                    padding:6px 9px;
-                    background:rgba(239,68,68,0.08);
-                    color:#f87171;
-                    border:1px solid rgba(239,68,68,0.18);
-                    border-radius:7px;
-                    font-size:12.5px;
-                    font-weight:600;
-                    font-family:'Plus Jakarta Sans',sans-serif;
-                    cursor:pointer;
-                    transition:background 0.15s;
-                " onmouseover="this.style.background='rgba(239,68,68,0.16)'"
-                   onmouseout="this.style.background='rgba(239,68,68,0.08)'">
+                <button type="submit" class="sidebar-logout">
                     <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
@@ -806,7 +885,7 @@
 
     <div class="content">
         @if(session('success'))
-            <div class="alert alert-success">
+            <div class="alert alert-success" role="status">
                 <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                 {{ session('success') }}
             </div>
@@ -820,7 +899,7 @@
         @endif
 
         @if($errors->any())
-            <div class="alert alert-danger">
+            <div class="alert alert-danger" role="alert">
                 <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                 <div>
                     @foreach($errors->all() as $e)
