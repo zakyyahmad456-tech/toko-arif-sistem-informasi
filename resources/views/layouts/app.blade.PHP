@@ -653,6 +653,22 @@
                 Manajemen Stok
             </a>
 
+            <a href="{{ route('persediaan.analisis') }}" class="nav-item {{ request()->routeIs('persediaan.*') ? 'active' : '' }}">
+                <svg class="nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7"/>
+                </svg>
+                Analisis Persediaan
+            </a>
+
+            <a href="{{ route('restock-plans.index') }}" class="nav-item {{ request()->routeIs('restock-plans.*') ? 'active' : '' }}">
+                <svg class="nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M12 4v16m8-8H4m2.5-5.5L9 9m6 6 2.5 2.5"/>
+                </svg>
+                Restock Planning
+            </a>
+
             <a href="{{ route('customer.index') }}" class="nav-item {{ request()->routeIs('customer.*') ? 'active' : '' }}">
                 <svg class="nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0"/></svg>
                 Customer

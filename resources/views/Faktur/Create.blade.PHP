@@ -5,6 +5,13 @@
 <form action="{{ route('faktur.store') }}" method="POST">
     @csrf
 
+    @if($restockPlan)
+    <div class="alert" style="margin-bottom:16px;background:rgba(245,166,35,.08);border:1px solid rgba(245,166,35,.2);color:#d8b66d">
+        Acuan dari draft RP-{{ str_pad((string) $restockPlan->id, 5, '0', STR_PAD_LEFT) }}.
+        Produk dan jumlah sudah diisi. Masukkan harga beli sesuai faktur aktual; draft tidak mengubah stok.
+    </div>
+    @endif
+
     <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start">
         <div>
             <div class="card mb-4">
@@ -31,7 +38,7 @@
                             <label>Supplier</label>
                             <input type="text" name="nama_supplier"
                                 list="supplier-list" autocomplete="off"
-                                value="{{ old('nama_supplier') }}"
+                                value="{{ old('nama_supplier', $supplierPrefill ?? '') }}"
                                 placeholder="Pilih atau ketik supplier baru"
                                 oninput="toggleSupplierBaru(this.value)">
 
@@ -188,6 +195,7 @@ const daftarBarang = {{ Illuminate\Support\Js::from(
         'harga' => $barang->harga,
     ])->values()
 ) }};
+const prefilledPlanItems = @json($restockPlanItems);
 
 function toggleSupplierBaru(value) {
     const sudahAda = namaSupplierTersedia.some(
@@ -286,5 +294,16 @@ function updateGrandTotal() {
 }
 
 toggleSupplierBaru(document.querySelector('[name="nama_supplier"]').value);
+
+prefilledPlanItems.forEach((item, index) => {
+    if (index > 0) addItem();
+
+    const row = document.querySelectorAll('#items-container .item-row')[index];
+    const select = row.querySelector('.barang-select');
+    select.value = item.id_barang;
+    pilihBarang(select);
+    row.querySelector('.qty-input').value = item.quantity;
+    updateSubtotal(row.querySelector('.qty-input'));
+});
 </script>
 @endsection

@@ -2,17 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Faktur;
-use App\Models\DetailFaktur;
-use App\Models\Supplier;
-use App\Models\Pegawai;
-use App\Models\Barang;
-use App\Models\StokMovement;
 use App\Http\Requests\StoreFakturRequest;
+use App\Models\Barang;
+use App\Models\DetailFaktur;
+use App\Models\Faktur;
+use App\Models\Pegawai;
+use App\Models\RestockPlan;
+use App\Models\StokMovement;
+use App\Models\Supplier;
 use App\Services\StockMovementReversal;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class FakturController extends Controller
 {
@@ -25,16 +26,46 @@ class FakturController extends Controller
         return view('Faktur.Index', compact('fakturs'));
     }
 
-    public function create()
+    public function create(Request $request)
     {
         $suppliers = Supplier::all();
         $pegawais = Pegawai::all();
         $barangs = Barang::orderBy('nama_barang')->get();
+        $restockPlan = null;
+        $restockPlanItems = [];
+        $supplierPrefill = null;
+
+        if ($request->filled('restock_plan_id') || $request->filled('supplier_group')) {
+            $validated = $request->validate([
+                'restock_plan_id' => 'required|integer|exists:restock_plans,id',
+                'supplier_group' => 'required|string|max:10',
+            ]);
+
+            $restockPlan = RestockPlan::with('items')
+                ->findOrFail($validated['restock_plan_id']);
+            abort_unless($restockPlan->status === 'draft', 404);
+
+            $planItems = $restockPlan->items->filter(function ($item) use ($validated) {
+                return $validated['supplier_group'] === 'unassigned'
+                    ? $item->id_supplier === null
+                    : $item->id_supplier === $validated['supplier_group'];
+            })->values();
+
+            abort_if($planItems->isEmpty(), 404);
+            $supplierPrefill = $planItems->first()->supplier_name;
+            $restockPlanItems = $planItems->map(fn ($item) => [
+                'id_barang' => $item->id_barang,
+                'quantity' => $item->purchase_quantity,
+            ])->all();
+        }
 
         return view('Faktur.Create', compact(
             'suppliers',
             'pegawais',
-            'barangs'
+            'barangs',
+            'restockPlan',
+            'restockPlanItems',
+            'supplierPrefill',
         ));
     }
 
@@ -103,7 +134,7 @@ class FakturController extends Controller
                         'jumlah' => $quantity,
                         'stok_sebelum' => $stokSebelum,
                         'stok_sesudah' => $stokSesudah,
-                        'keterangan' => 'Pembelian melalui faktur ' . $faktur->no_faktur,
+                        'keterangan' => 'Pembelian melalui faktur '.$faktur->no_faktur,
                         'referensi_tipe' => 'detail_faktur',
                         'referensi_id' => $detail->id,
                     ]);
@@ -159,8 +190,7 @@ class FakturController extends Controller
             'no_telp_supplier' => 'nullable|string|max:20',
             'id_pegawai' => 'nullable|exists:pegawai,id_pegawai',
         ], [
-            'tanggal_faktur.before_or_equal' =>
-                'Tanggal faktur tidak boleh lebih dari hari ini.',
+            'tanggal_faktur.before_or_equal' => 'Tanggal faktur tidak boleh lebih dari hari ini.',
         ]);
 
         DB::transaction(function () use ($validated, $faktur) {
@@ -274,7 +304,7 @@ class FakturController extends Controller
             $namaSupplier
         )->first();
 
-        if (!$supplier) {
+        if (! $supplier) {
             $supplier = Supplier::create([
                 'id_supplier' => $this->generateSupplierId(),
                 'nama_supplier' => $namaSupplier,
@@ -301,7 +331,7 @@ class FakturController extends Controller
             $nextNumber = (int) $match[1] + 1;
         }
 
-        $newId = 'FKT' . str_pad(
+        $newId = 'FKT'.str_pad(
             (string) $nextNumber,
             3,
             '0',
@@ -311,7 +341,7 @@ class FakturController extends Controller
         while (Faktur::withTrashed()->where('id_faktur', $newId)->exists()) {
             $nextNumber++;
 
-            $newId = 'FKT' . str_pad(
+            $newId = 'FKT'.str_pad(
                 (string) $nextNumber,
                 3,
                 '0',
@@ -336,7 +366,7 @@ class FakturController extends Controller
             $nextNumber = (int) $match[1] + 1;
         }
 
-        $newId = 'SUP' . str_pad(
+        $newId = 'SUP'.str_pad(
             (string) $nextNumber,
             3,
             '0',
@@ -346,7 +376,7 @@ class FakturController extends Controller
         while (Supplier::where('id_supplier', $newId)->exists()) {
             $nextNumber++;
 
-            $newId = 'SUP' . str_pad(
+            $newId = 'SUP'.str_pad(
                 (string) $nextNumber,
                 3,
                 '0',

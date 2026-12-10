@@ -1,18 +1,20 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Dashboardcontroller;
+use App\Http\Controllers\AnalisisPersediaanController;
 use App\Http\Controllers\Barangcontroller;
 use App\Http\Controllers\Customercontroller;
-use App\Http\Controllers\Suppliercontroller;
-use App\Http\Controllers\Pegawaicontroller;
-use App\Http\Controllers\Notacontroller;
-use App\Http\Controllers\Fakturcontroller;
+use App\Http\Controllers\Dashboardcontroller;
 use App\Http\Controllers\DetailFakturController;
 use App\Http\Controllers\DetailNotaController;
+use App\Http\Controllers\Fakturcontroller;
 use App\Http\Controllers\Logincontroller;
-use App\Http\Controllers\UserController;
+use App\Http\Controllers\Notacontroller;
+use App\Http\Controllers\Pegawaicontroller;
+use App\Http\Controllers\RestockPlanController;
 use App\Http\Controllers\StokController;
+use App\Http\Controllers\Suppliercontroller;
+use App\Http\Controllers\UserController;
+use Illuminate\Support\Facades\Route;
 
 // ── Halaman Utama (Landing) ──────────────────────────
 Route::get('/', function () {
@@ -20,8 +22,8 @@ Route::get('/', function () {
 })->name('home');
 
 // ── Auth ─────────────────────────────────────────────
-Route::get('/login',   [Logincontroller::class, 'showLoginForm'])->name('login');
-Route::post('/login',  [Logincontroller::class, 'login'])->middleware('throttle:login');
+Route::get('/login', [Logincontroller::class, 'showLoginForm'])->name('login');
+Route::post('/login', [Logincontroller::class, 'login'])->middleware('throttle:login');
 Route::post('/logout', [Logincontroller::class, 'logout'])->name('logout');
 
 // ── Protected Routes (semua role bisa akses) ─────────
@@ -56,16 +58,24 @@ Route::middleware('auth')->group(function () {
     // ── Admin Only ────────────────────────────────────
     Route::middleware('admin')->group(function () {
 
-        // Master Data
-        Route::resource('barang',   Barangcontroller::class);
-        Route::get('/stok', [StokController::class, 'index'])
-    ->name('stok.index');
+        Route::get('/analisis-persediaan', [AnalisisPersediaanController::class, 'index'])
+            ->name('persediaan.analisis');
 
-Route::put('/stok/{id_barang}', [StokController::class, 'update'])
-    ->name('stok.update');
+        Route::resource('restock-plans', RestockPlanController::class)
+            ->only(['index', 'create', 'store', 'show', 'edit', 'update']);
+        Route::patch('restock-plans/{restock_plan}/cancel', [RestockPlanController::class, 'cancel'])
+            ->name('restock-plans.cancel');
+
+        // Master Data
+        Route::resource('barang', Barangcontroller::class);
+        Route::get('/stok', [StokController::class, 'index'])
+            ->name('stok.index');
+
+        Route::put('/stok/{id_barang}', [StokController::class, 'update'])
+            ->name('stok.update');
         Route::resource('customer', Customercontroller::class);
         Route::resource('supplier', Suppliercontroller::class);
-        Route::resource('pegawai',  Pegawaicontroller::class);
+        Route::resource('pegawai', Pegawaicontroller::class);
 
         // Faktur Pembelian
         Route::get('faktur/{faktur}/print', [Fakturcontroller::class, 'print'])->name('faktur.print');

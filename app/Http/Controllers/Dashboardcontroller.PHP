@@ -4,98 +4,135 @@ namespace App\Http\Controllers;
 
 use App\Models\Barang;
 use App\Models\Customer;
-use App\Models\Supplier;
-use App\Models\Pegawai;
-use App\Models\Nota;
-use App\Models\Faktur;
 use App\Models\DetailNota;
-use App\Models\DetailFaktur;
+use App\Models\Nota;
+use App\Models\Pegawai;
+use App\Models\Supplier;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class DashboardController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        // Statistik utama
+        $periodeOptions = [
+            'hari_ini' => 'Hari ini',
+            '7_hari' => '7 hari terakhir',
+            '30_hari' => '30 hari terakhir',
+            'bulan_ini' => 'Bulan ini',
+            'tahun_ini' => 'Tahun ini',
+        ];
+
+        $validated = $request->validate([
+            'periode' => ['nullable', 'string', Rule::in(array_keys($periodeOptions))],
+        ]);
+        $periode = $validated['periode'] ?? '30_hari';
+
+        $hariIni = now()->startOfDay();
+        $tanggalAkhir = $hariIni->copy();
+        $tanggalAwal = match ($periode) {
+            'hari_ini' => $hariIni->copy(),
+            '7_hari' => $hariIni->copy()->subDays(6),
+            '30_hari' => $hariIni->copy()->subDays(29),
+            'bulan_ini' => $hariIni->copy()->startOfMonth(),
+            'tahun_ini' => $hariIni->copy()->startOfYear(),
+        };
+        $rentangTanggal = [$tanggalAwal->toDateString(), $tanggalAkhir->toDateString()];
+
+        $ringkasan = Nota::query()
+            ->whereBetween('tanggal_nota', $rentangTanggal)
+            ->selectRaw('COALESCE(SUM(total_jumlah_nota), 0) as total_omzet')
+            ->selectRaw('COUNT(*) as jumlah_transaksi')
+            ->first();
+
+        $totalOmzet = (float) $ringkasan->total_omzet;
+        $jumlahTransaksi = (int) $ringkasan->jumlah_transaksi;
+        $rataRataTransaksi = $jumlahTransaksi > 0
+            ? $totalOmzet / $jumlahTransaksi
+            : 0.0;
+
+        $detailPeriode = fn () => DetailNota::query()
+            ->whereHas('nota', fn ($query) => $query->whereBetween('tanggal_nota', $rentangTanggal));
+
+        $totalBarangTerjual = (int) $detailPeriode()->sum('banyaknya');
+
+        $produkTerlaris = $detailPeriode()
+            ->whereNotNull('id_barang')
+            ->select('id_barang')
+            ->selectRaw('SUM(banyaknya) as total_terjual')
+            ->selectRaw('SUM(subtotal_nota) as total_nilai')
+            ->with('barang:id_barang,nama_barang')
+            ->groupBy('id_barang')
+            ->orderByDesc('total_terjual')
+            ->orderBy('id_barang')
+            ->limit(5)
+            ->get();
+
+        $penjualanPerTanggal = Nota::query()
+            ->whereBetween('tanggal_nota', $rentangTanggal)
+            ->select('tanggal_nota')
+            ->selectRaw('SUM(total_jumlah_nota) as total')
+            ->groupBy('tanggal_nota')
+            ->orderBy('tanggal_nota')
+            ->get();
+
+        $totalPerBucket = [];
+        foreach ($penjualanPerTanggal as $penjualan) {
+            $tanggal = (string) $penjualan->tanggal_nota;
+            $bucket = $periode === 'tahun_ini' ? substr($tanggal, 0, 7) : $tanggal;
+            $totalPerBucket[$bucket] = ($totalPerBucket[$bucket] ?? 0) + (float) $penjualan->total;
+        }
+
+        $labelGrafik = [];
+        $nilaiGrafik = [];
+        $cursor = $periode === 'tahun_ini'
+            ? $tanggalAwal->copy()->startOfMonth()
+            : $tanggalAwal->copy();
+        $akhirIterasi = $periode === 'tahun_ini'
+            ? $tanggalAkhir->copy()->startOfMonth()
+            : $tanggalAkhir->copy();
+
+        while ($cursor->lessThanOrEqualTo($akhirIterasi)) {
+            $bucket = $periode === 'tahun_ini'
+                ? $cursor->format('Y-m')
+                : $cursor->toDateString();
+            $labelGrafik[] = $periode === 'tahun_ini'
+                ? $cursor->copy()->locale('id')->translatedFormat('M')
+                : $cursor->copy()->locale('id')->translatedFormat('d M');
+            $nilaiGrafik[] = (float) ($totalPerBucket[$bucket] ?? 0);
+
+            if ($periode === 'tahun_ini') {
+                $cursor->addMonth();
+            } else {
+                $cursor->addDay();
+            }
+        }
+
         $totalBarang = Barang::count();
         $totalCustomer = Customer::count();
         $totalSupplier = Supplier::count();
         $totalPegawai = Pegawai::count();
-        $totalNota = Nota::count();
-        $totalFaktur = Faktur::count();
 
-        // Total nominal penjualan (seluruh nota)
-        $totalPenjualan = Nota::sum('total_jumlah_nota');
-
-        // Total nominal pembelian (seluruh faktur)
-        $totalPembelian = Faktur::sum('total_jumlah_faktur');
-
-        // Laba kotor (penjualan - pembelian)
-        $labaKotor = $totalPenjualan - $totalPembelian;
-
-        // Grafik penjualan per bulan (6 bulan terakhir)
-        $penjualanPerBulan = Nota::select(
-                DB::raw('DATE_FORMAT(tanggal_nota, "%Y-%m") as bulan'),
-                DB::raw('SUM(total_jumlah_nota) as total')
-            )
-            ->where('tanggal_nota', '>=', now()->subMonths(5)->startOfMonth())
-            ->groupBy('bulan')
-            ->orderBy('bulan', 'asc')
-            ->get()
-            ->pluck('total', 'bulan')
-            ->toArray();
-
-        // Grafik pembelian per bulan (6 bulan terakhir)
-        $pembelianPerBulan = Faktur::select(
-                DB::raw('DATE_FORMAT(tanggal_faktur, "%Y-%m") as bulan'),
-                DB::raw('SUM(total_jumlah_faktur) as total')
-            )
-            ->where('tanggal_faktur', '>=', now()->subMonths(5)->startOfMonth())
-            ->groupBy('bulan')
-            ->orderBy('bulan', 'asc')
-            ->get()
-            ->pluck('total', 'bulan')
-            ->toArray();
-
-        // Daftar 5 nota terbaru
-        $notaTerbaru = Nota::with(['customer', 'pegawai'])
-            ->orderBy('tanggal_nota', 'desc')
-            ->orderBy('created_at', 'desc')
-            ->take(5)
-            ->get();
-
-        // Daftar 5 faktur terbaru
-        $fakturTerbaru = Faktur::with(['supplier', 'pegawai'])
-            ->orderBy('tanggal_faktur', 'desc')
-            ->orderBy('created_at', 'desc')
-            ->take(5)
-            ->get();
-
-        // Barang dengan stok paling sedikit (asumsi ada kolom stok, jika tidak pakai penjualan terbanyak)
-        // Karena tabel barang tidak punya stok, kita bisa tampilkan barang paling laku
-        $barangTerlaris = DetailNota::select('id_barang', DB::raw('SUM(banyaknya) as total_terjual'))
-            ->with('barang')
-            ->groupBy('id_barang')
-            ->orderBy('total_terjual', 'desc')
-            ->take(5)
-            ->get();
-
-        return view('dashboard', compact(
-            'totalBarang',
-            'totalCustomer',
-            'totalSupplier',
-            'totalPegawai',
-            'totalNota',
-            'totalFaktur',
-            'totalPenjualan',
-            'totalPembelian',
-            'labaKotor',
-            'penjualanPerBulan',
-            'pembelianPerBulan',
-            'notaTerbaru',
-            'fakturTerbaru',
-            'barangTerlaris'
-        ));
+        return view('dashboard', [
+            'periode' => $periode,
+            'periodeOptions' => $periodeOptions,
+            'rentangLabel' => $tanggalAwal->copy()->locale('id')->translatedFormat('d F Y')
+                .' s.d. '
+                .$tanggalAkhir->copy()->locale('id')->translatedFormat('d F Y'),
+            'totalOmzet' => $totalOmzet,
+            'jumlahTransaksi' => $jumlahTransaksi,
+            'totalBarangTerjual' => $totalBarangTerjual,
+            'rataRataTransaksi' => $rataRataTransaksi,
+            'salesChart' => [
+                'labels' => $labelGrafik,
+                'values' => $nilaiGrafik,
+                'granularity' => $periode === 'tahun_ini' ? 'monthly' : 'daily',
+            ],
+            'produkTerlaris' => $produkTerlaris,
+            'totalBarang' => $totalBarang,
+            'totalCustomer' => $totalCustomer,
+            'totalSupplier' => $totalSupplier,
+            'totalPegawai' => $totalPegawai,
+        ]);
     }
 }
