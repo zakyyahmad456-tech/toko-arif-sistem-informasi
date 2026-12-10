@@ -33,6 +33,11 @@
     @if(session('success'))
         <div class="alert alert-success">{{ session('success') }}</div>
     @endif
+    @if($errors->any())
+        <div class="alert alert-danger">
+            @foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach
+        </div>
+    @endif
 
     <header class="plan-heading">
         <div>
@@ -56,7 +61,7 @@
     <section class="plan-summary" aria-label="Ringkasan rencana">
         <div class="plan-summary-card">
             <div class="plan-summary-label">Status</div>
-            <div class="plan-summary-value"><span class="plan-state">{{ $plan->status === 'draft' ? 'Draft' : 'Dibatalkan' }}</span></div>
+            <div class="plan-summary-value"><span class="plan-state">{{ ucfirst(str_replace('_', ' ', $plan->status)) }}</span></div>
         </div>
         <div class="plan-summary-card">
             <div class="plan-summary-label">Periode acuan</div>
@@ -80,7 +85,7 @@
     </section>
 
     <div class="plan-note">
-        Rencana ini hanya acuan. Stok berubah setelah Admin membuat faktur pembelian melalui alur faktur resmi. Estimasi memakai snapshot harga beli terakhir yang tercatat; harga kosong tidak digantikan harga jual.
+        Rencana ini hanya acuan. Faktur pembelian tersimpan sebagai draft dan tidak mengubah stok; stok bertambah setelah Admin mengonfirmasi faktur. Estimasi memakai snapshot harga beli terakhir yang tercatat; harga kosong tidak digantikan harga jual.
     </div>
 
     @php $supplierGroups = $plan->items->groupBy(fn ($item) => $item->id_supplier ?? '__unassigned'); @endphp
@@ -88,17 +93,27 @@
         <section class="card">
             <div class="card-header">
                 <span class="card-title">Supplier: {{ $items->first()->supplier_name ?? 'Belum Ditentukan' }}</span>
-                @if($plan->status === 'draft')
-                    <a href="{{ route('faktur.create', [
-                        'restock_plan_id' => $plan->id,
-                        'supplier_group' => $supplierGroup === '__unassigned' ? 'unassigned' : $supplierGroup,
-                    ]) }}" class="btn btn-primary btn-sm">Gunakan sebagai Acuan Faktur</a>
+                @if(in_array($plan->status, ['draft', 'in_progress'], true))
+                    @php $purchaseFormId = 'purchase-' . $plan->id . '-' . $loop->index; @endphp
+                    <form id="{{ $purchaseFormId }}" method="GET" action="{{ route('faktur.create') }}">
+                        <input type="hidden" name="restock_plan_id" value="{{ $plan->id }}">
+                        <input type="hidden" name="items_selected" value="1">
+                        <input type="hidden" name="supplier_group"
+                            value="{{ $supplierGroup === '__unassigned' ? 'unassigned' : $supplierGroup }}">
+                    </form>
+                    <button type="submit" form="{{ $purchaseFormId }}" class="btn btn-primary btn-sm"
+                        {{ collect($eligiblePlanItemIds)->intersect($items->pluck('id'))->isEmpty() ? 'disabled' : '' }}>
+                        Buat Draft Pembelian dari Pilihan
+                    </button>
                 @endif
             </div>
             <div class="plan-table-wrap">
                 <table class="plan-table">
                     <thead>
                         <tr>
+                            @if(in_array($plan->status, ['draft', 'in_progress'], true))
+                                <th>Pilih</th>
+                            @endif
                             <th>Produk</th>
                             <th>Rekomendasi</th>
                             <th>Jumlah rencana</th>
@@ -109,6 +124,16 @@
                     <tbody>
                         @foreach($items as $item)
                             <tr>
+                                @if(in_array($plan->status, ['draft', 'in_progress'], true))
+                                    <td>
+                                        @if(in_array($item->id, $eligiblePlanItemIds, true))
+                                            <input type="checkbox" name="items[]" form="{{ $purchaseFormId }}"
+                                                value="{{ $item->id }}" checked aria-label="Pilih {{ $item->barang?->nama_barang ?? $item->id_barang }}">
+                                        @else
+                                            <span class="plan-meta">Sudah diproses</span>
+                                        @endif
+                                    </td>
+                                @endif
                                 <td>
                                     <div class="plan-product">{{ $item->barang?->nama_barang ?? $item->id_barang }}</div>
                                     <div class="plan-meta">{{ $item->id_barang }}</div>
@@ -140,5 +165,40 @@
             </div>
         </section>
     @endforeach
+
+    @if($purchaseHistory->isNotEmpty())
+        <section class="card">
+            <div class="card-header"><span class="card-title">Riwayat Pembelian dari Rencana</span></div>
+            <div class="plan-table-wrap">
+                <table class="plan-table">
+                    <thead>
+                        <tr><th>Faktur</th><th>No. Faktur</th><th>Supplier</th><th>Status</th><th>Tanggal</th><th>Produk</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach($purchaseHistory as $faktur)
+                            <tr>
+                                <td>
+                                    @if($faktur->trashed())
+                                        {{ $faktur->id_faktur }}
+                                    @else
+                                        <a href="{{ route('faktur.show', $faktur) }}">{{ $faktur->id_faktur }}</a>
+                                    @endif
+                                </td>
+                                <td>{{ $faktur->no_faktur }}</td>
+                                <td>{{ $faktur->supplier?->nama_supplier ?? '—' }}</td>
+                                <td>{{ $faktur->status === 'cancelled' || $faktur->trashed() ? 'Dibatalkan' : ($faktur->status === 'confirmed' ? 'Dikonfirmasi' : 'Draft') }}</td>
+                                <td>{{ \Carbon\Carbon::parse($faktur->tanggal_faktur)->format('d M Y') }}</td>
+                                <td>
+                                    @foreach($faktur->detailFaktur as $detail)
+                                        {{ $detail->barang?->nama_barang ?? $detail->id_barang }} ({{ number_format($detail->quantity, 0, ',', '.') }})@if(!$loop->last), @endif
+                                    @endforeach
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
 </main>
 @endsection

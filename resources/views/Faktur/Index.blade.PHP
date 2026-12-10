@@ -19,6 +19,7 @@
                     <th>Tanggal</th>
                     <th>Supplier</th>
                     <th>Pegawai</th>
+                    <th>Status</th>
                     <th class="text-right">Total</th>
                     <th>Aksi</th>
                 </tr>
@@ -31,12 +32,15 @@
                     <td>{{ \Carbon\Carbon::parse($f->tanggal_faktur)->format('d M Y') }}</td>
                     <td>{{ $f->supplier->nama_supplier ?? '-' }}</td>
                     <td>{{ $f->pegawai->nama_pegawai ?? '-' }}</td>
+                    <td>{{ ucfirst($f->status) }}</td>
                     <td class="text-right"><strong>Rp {{ number_format($f->total_jumlah_faktur, 0, ',', '.') }}</strong></td>
                     <td>
                         <div class="flex gap-2">
                             <a href="{{ route('faktur.show', $f) }}" class="btn btn-secondary btn-sm">Detail</a>
-                            @unless($f->isLocked())
+                            @if(!$f->isLocked() && $f->status === 'draft')
                             <a href="{{ route('faktur.edit', $f) }}" class="btn btn-secondary btn-sm">Edit</a>
+                            @endif
+                            @unless($f->isLocked())
                             <!-- Tombol Upload -->
                             <button onclick="openUpload('{{ $f->id_faktur }}')"
                                 class="btn btn-sm"
@@ -59,7 +63,7 @@
                     </td>
                 </tr>
                 @empty
-                <tr><td colspan="7" style="text-align:center;padding:32px;" class="text-muted">Belum ada faktur pembelian.</td></tr>
+                <tr><td colspan="8" style="text-align:center;padding:32px;" class="text-muted">Belum ada faktur pembelian.</td></tr>
                 @endforelse
             </tbody>
         </table>

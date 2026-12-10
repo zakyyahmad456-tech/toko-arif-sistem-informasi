@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RestockPlanItem extends Model
 {
@@ -35,5 +36,10 @@ class RestockPlanItem extends Model
     public function barang(): BelongsTo
     {
         return $this->belongsTo(Barang::class, 'id_barang', 'id_barang');
+    }
+
+    public function purchaseDetails(): HasMany
+    {
+        return $this->hasMany(DetailFaktur::class);
     }
 }

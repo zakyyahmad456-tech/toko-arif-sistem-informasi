@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Barang;
 use App\Models\DetailNota;
+use App\Models\Faktur;
 use App\Models\Nota;
 use App\Models\StokMovement;
 use App\Models\User;
@@ -189,6 +190,8 @@ class BarangCrudSecurityTest extends TestCase
             ]],
         ])->assertRedirect();
 
+        $faktur = Faktur::firstOrFail();
+        $this->patch(route('faktur.confirm', $faktur))->assertRedirect();
         $this->assertSame(6, (int) $barang->fresh()->stok);
         $this->assertDatabaseCount('stok_movements', 2);
     }

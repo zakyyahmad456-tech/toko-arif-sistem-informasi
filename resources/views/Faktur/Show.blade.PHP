@@ -16,6 +16,11 @@
         ❌ {{ session('error') }}
     </div>
     @endif
+    @if($errors->any())
+    <div style="background:rgba(239,68,68,0.15);border:1px solid var(--red);border-radius:10px;padding:12px 16px;margin-bottom:16px;color:var(--red);font-size:13px;font-weight:600;">
+        @foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach
+    </div>
+    @endif
 
     <div class="card mb-4">
         <div class="card-header">
@@ -23,6 +28,13 @@
             <div class="flex gap-2">
                 @if($faktur->isLocked())
                     <span class="badge" style="background:rgba(107,114,128,0.15);color:#9ca3af;border:1px solid rgba(107,114,128,0.3)">🔒 Terkunci (&gt;14 hari)</span>
+                @endif
+                @if($faktur->status === 'draft')
+                    <form action="{{ route('faktur.confirm', $faktur) }}" method="POST"
+                        onsubmit="return confirm('Konfirmasi pembelian ini dan tambahkan stok?')">
+                        @csrf @method('PATCH')
+                        <button type="submit" class="btn btn-primary btn-sm">Konfirmasi Pembelian</button>
+                    </form>
                 @endif
                 @if($faktur->file_faktur)
                     <a href="{{ Storage::url($faktur->file_faktur) }}" target="_blank" class="btn btn-primary btn-sm">
@@ -42,7 +54,7 @@
                 @endif
                 @unless($faktur->isLocked())
                 <form action="{{ route('faktur.destroy', $faktur) }}" method="POST"
-                      onsubmit="return confirm('Batalkan faktur {{ $faktur->id_faktur }} beserta semua detailnya? Stok akan disesuaikan dan histori tetap tersimpan.')">
+                      onsubmit="return confirm('Batalkan faktur {{ $faktur->id_faktur }} beserta semua detailnya? {{ $faktur->status === 'confirmed' ? 'Stok akan disesuaikan dan histori tetap tersimpan.' : 'Draft tidak mengubah stok.' }}')">
                     @csrf @method('DELETE')
                     <button type="submit" class="btn btn-danger btn-sm">Batalkan</button>
                 </form>
@@ -68,6 +80,18 @@
                     <div class="text-muted" style="font-size:12px;margin-bottom:4px">PEGAWAI</div>
                     <div>{{ $faktur->pegawai->nama_pegawai ?? '—' }}</div>
                 </div>
+                <div>
+                    <div class="text-muted" style="font-size:12px;margin-bottom:4px">STATUS</div>
+                    <div>{{ ucfirst($faktur->status) }}</div>
+                </div>
+                @if($faktur->restockPlan)
+                <div>
+                    <div class="text-muted" style="font-size:12px;margin-bottom:4px">RENCANA RESTOCK</div>
+                    <a href="{{ route('restock-plans.show', $faktur->restockPlan) }}">
+                        RP-{{ str_pad((string) $faktur->restock_plan_id, 5, '0', STR_PAD_LEFT) }}
+                    </a>
+                </div>
+                @endif
             </div>
         </div>
     </div>
@@ -75,9 +99,9 @@
     <div class="card">
         <div class="card-header">
             <span class="card-title">Item Pembelian</span>
-            @unless($faktur->isLocked())
+            @if(!$faktur->isLocked() && $faktur->status === 'draft')
             <button type="button" class="btn btn-primary btn-sm" onclick="openTambah()">+ Tambah Item</button>
-            @endunless
+            @endif
         </div>
         <div class="table-wrap">
             <table>
@@ -87,9 +111,9 @@
                         <th>Barang</th>
                         <th>Quantity</th>
                         <th class="text-right">Subtotal</th>
-                        @unless($faktur->isLocked())
+                        @if(!$faktur->isLocked() && $faktur->status === 'draft')
                         <th>Aksi</th>
-                        @endunless
+                        @endif
                     </tr>
                 </thead>
                 <tbody>
@@ -104,18 +128,16 @@
                         <td>{{ $namaBarangAsli }}</td>
                         <td>{{ $d->quantity }} {{ $satuanBarangAsli }}</td>
                         <td class="text-right">Rp {{ number_format($d->subtotal_faktur, 0, ',', '.') }}</td>
-                        @unless($faktur->isLocked())
+                        @if(!$faktur->isLocked() && $faktur->status === 'draft')
                         <td>
                             <div style="display:flex;gap:6px;align-items:center">
                                 {{-- Tombol Edit membawa data string teks nama barang dan satuan secara utuh --}}
                                 <button type="button" class="btn btn-secondary btn-sm"
                                     onclick="openEdit(
                                         '{{ $d->id }}',
-                                        '{{ addslashes($namaBarangAsli) }}',
-                                        '{{ addslashes($satuanBarangAsli) }}',
+                                        '{{ $d->id_barang }}',
                                         {{ $hargaSatuanItem }},
-                                        {{ $d->quantity }},
-                                        {{ $d->subtotal_faktur }}
+                                        {{ $d->quantity }}
                                     )">Edit</button>
 
                                 <form action="{{ route('detail-faktur.destroy', $d->id) }}" method="POST"
@@ -125,13 +147,13 @@
                                 </form>
                             </div>
                         </td>
-                        @endunless
+                        @endif
                     </tr>
                     @endforeach
 
                     @if($faktur->detailFaktur->isEmpty())
                     <tr>
-                        <td colspan="5" style="text-align:center;padding:32px 16px;color:var(--muted)">
+                        <td colspan="{{ !$faktur->isLocked() && $faktur->status === 'draft' ? 5 : 4 }}" style="text-align:center;padding:32px 16px;color:var(--muted)">
                             Belum ada item. Klik "+ Tambah Item" untuk menambahkan.
                         </td>
                     </tr>
@@ -143,7 +165,9 @@
                         <td style="padding:14px 16px;text-align:right;font-family:'Syne',sans-serif;font-size:20px;font-weight:800;color:var(--accent)">
                             Rp {{ number_format($faktur->total_jumlah_faktur, 0, ',', '.') }}
                         </td>
-                        <td></td>
+                        @if(!$faktur->isLocked() && $faktur->status === 'draft')
+                            <td></td>
+                        @endif
                     </tr>
                 </tfoot>
             </table>
@@ -154,6 +178,7 @@
 {{-- ============================================================ --}}
 {{-- Modal Tambah Item                                            --}}
 {{-- ============================================================ --}}
+@if($faktur->status === 'draft' && !$faktur->isLocked())
 <div id="modal-tambah" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;">
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:28px;width:90%;max-width:440px;box-shadow:0 24px 48px rgba(0,0,0,0.4);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
@@ -165,28 +190,23 @@
             <input type="hidden" name="id_faktur" value="{{ $faktur->id_faktur }}">
 
             <div class="form-group">
-                <label>Nama Barang *</label>
-                <input type="text" name="nama_barang" id="modal-nama-barang" placeholder="Ketik nama barang..." required>
-            </div>
-
-            <div class="form-group">
-                <label>Satuan *</label>
-                <input type="text" name="satuan" id="modal-satuan" placeholder="Contoh: Pcs, Dus, Kg" required>
+                <label>Barang *</label>
+                <select name="id_barang" id="modal-id-barang" required>
+                    <option value="">— Pilih Barang —</option>
+                    @foreach($barangs as $barang)
+                        <option value="{{ $barang->id_barang }}">{{ $barang->nama_barang }} ({{ $barang->id_barang }})</option>
+                    @endforeach
+                </select>
             </div>
 
             <div class="form-group">
                 <label>Harga Satuan *</label>
-                <input type="number" name="harga_satuan" id="modal-harga" min="0" value="0" oninput="hitungSubtotal()" required>
+                <input type="number" name="harga_beli" id="modal-harga" min="0" value="0" required>
             </div>
 
             <div class="form-group">
                 <label>Quantity *</label>
-                <input type="number" name="quantity" id="modal-qty" min="1" value="1" oninput="hitungSubtotal()" required>
-            </div>
-
-            <div class="form-group">
-                <label>Subtotal</label>
-                <input type="number" name="subtotal_faktur" id="modal-subtotal" min="0" value="0" readonly style="opacity:0.7">
+                <input type="number" name="quantity" id="modal-qty" min="1" value="1" required>
             </div>
 
             <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
@@ -196,10 +216,12 @@
         </form>
     </div>
 </div>
+@endif
 
 {{-- ============================================================ --}}
 {{-- Modal Edit Item                                              --}}
 {{-- ============================================================ --}}
+@if($faktur->status === 'draft' && !$faktur->isLocked())
 <div id="modal-edit" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;">
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:28px;width:90%;max-width:440px;box-shadow:0 24px 48px rgba(0,0,0,0.4);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
@@ -212,28 +234,23 @@
             <input type="hidden" name="id_faktur" value="{{ $faktur->id_faktur }}">
 
             <div class="form-group">
-                <label>Nama Barang *</label>
-                <input type="text" name="nama_barang" id="edit-nama-barang" placeholder="Nama barang..." required>
-            </div>
-
-            <div class="form-group">
-                <label>Satuan *</label>
-                <input type="text" name="satuan" id="edit-satuan" placeholder="Contoh: Pcs, Dus, Kg" required>
+                <label>Barang *</label>
+                <select name="id_barang" id="edit-id-barang" required>
+                    <option value="">— Pilih Barang —</option>
+                    @foreach($barangs as $barang)
+                        <option value="{{ $barang->id_barang }}">{{ $barang->nama_barang }} ({{ $barang->id_barang }})</option>
+                    @endforeach
+                </select>
             </div>
 
             <div class="form-group">
                 <label>Harga Satuan *</label>
-                <input type="number" name="harga_satuan" id="edit-harga" min="0" value="0" oninput="hitungSubtotalEdit()" required>
+                <input type="number" name="harga_beli" id="edit-harga" min="0" value="0" required>
             </div>
 
             <div class="form-group">
                 <label>Quantity *</label>
-                <input type="number" name="quantity" id="edit-qty" min="1" value="1" oninput="hitungSubtotalEdit()" required>
-            </div>
-
-            <div class="form-group">
-                <label>Subtotal</label>
-                <input type="number" name="subtotal_faktur" id="edit-subtotal" min="0" value="0" readonly style="opacity:0.7">
+                <input type="number" name="quantity" id="edit-qty" min="1" value="1" required>
             </div>
 
             <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
@@ -243,7 +260,9 @@
         </form>
     </div>
 </div>
+@endif
 
+@if($faktur->status === 'draft' && !$faktur->isLocked())
 <script>
 /* ---- Modal Tambah ---- */
 function openTambah() {
@@ -252,39 +271,28 @@ function openTambah() {
 function closeTambah() {
     document.getElementById('modal-tambah').style.display = 'none';
 }
-function hitungSubtotal() {
-    const harga = parseFloat(document.getElementById('modal-harga').value) || 0;
-    const qty   = parseFloat(document.getElementById('modal-qty').value) || 0;
-    document.getElementById('modal-subtotal').value = (harga * qty).toFixed(2);
-}
 document.getElementById('modal-tambah').addEventListener('click', function(e) {
     if (e.target === this) closeTambah();
 });
 
 /* ---- Modal Edit ---- */
-function openEdit(id, namaBarang, satuan, hargaSatuan, qty, subtotal) {
+function openEdit(id, barangId, hargaSatuan, qty) {
     // Set action form ke route update detail-faktur target
     document.getElementById('form-edit').action = '{{ url("detail-faktur") }}/' + id;
 
     // Set nilai text input modal dari baris data tabel yang dipilih
-    document.getElementById('edit-nama-barang').value = namaBarang;
-    document.getElementById('edit-satuan').value = satuan;
+    document.getElementById('edit-id-barang').value = barangId;
     document.getElementById('edit-harga').value = hargaSatuan;
     document.getElementById('edit-qty').value = qty;
-    document.getElementById('edit-subtotal').value = subtotal;
 
     document.getElementById('modal-edit').style.display = 'flex';
 }
 function closeEdit() {
     document.getElementById('modal-edit').style.display = 'none';
 }
-function hitungSubtotalEdit() {
-    const harga = parseFloat(document.getElementById('edit-harga').value) || 0;
-    const qty   = parseFloat(document.getElementById('edit-qty').value) || 0;
-    document.getElementById('edit-subtotal').value = (harga * qty).toFixed(2);
-}
 document.getElementById('modal-edit').addEventListener('click', function(e) {
     if (e.target === this) closeEdit();
 });
 </script>
+@endif
 @endsection

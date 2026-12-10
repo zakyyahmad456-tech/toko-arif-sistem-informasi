@@ -15,6 +15,7 @@ class PurchaseHistoryLookup
         $baseQuery = DetailFaktur::query()
             ->join('faktur', 'faktur.id_faktur', '=', 'detail_faktur.id_faktur')
             ->whereIn('detail_faktur.id_barang', $productIds)
+            ->where('faktur.status', 'confirmed')
             ->whereNull('faktur.deleted_at')
             ->select('detail_faktur.*')
             ->orderByDesc('faktur.tanggal_faktur')

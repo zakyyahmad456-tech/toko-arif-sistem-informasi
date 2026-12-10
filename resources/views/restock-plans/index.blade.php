@@ -12,6 +12,8 @@
     .restock-table { min-width: 760px; }
     .restock-status { display: inline-block; padding: 4px 9px; border-radius: 20px; font-size: 10px; font-weight: 800; text-transform: uppercase; }
     .restock-status.draft { color: #f5b84f; background: rgba(245,166,35,.13); }
+    .restock-status.in_progress { color: #60a5fa; background: rgba(59,130,246,.13); }
+    .restock-status.completed { color: #34d399; background: rgba(16,185,129,.13); }
     .restock-status.cancelled { color: #9ca3af; background: rgba(156,163,175,.12); }
     .restock-cost { color: #e8eaf0; font-weight: 700; white-space: nowrap; }
     .restock-cost-note { display: block; color: #858c9e; font-size: 9px; margin-top: 4px; }
@@ -60,7 +62,7 @@
                             <td>{{ $plan->created_at?->format('d M Y H:i') }}</td>
                             <td>{{ str_replace('_', ' ', $plan->periode_analisis) }}</td>
                             <td>{{ number_format($plan->items_count, 0, ',', '.') }}</td>
-                            <td><span class="restock-status {{ $plan->status }}">{{ $plan->status === 'draft' ? 'Draft' : 'Dibatalkan' }}</span></td>
+                            <td><span class="restock-status {{ $plan->status }}">{{ ucfirst(str_replace('_', ' ', $plan->status)) }}</span></td>
                             <td>
                                 @if($plan->estimasi_biaya['status'] === 'unavailable')
                                     <span class="restock-cost-note">Belum tersedia</span>
