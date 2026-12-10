@@ -22,6 +22,7 @@ class RoleAccessAuditTest extends TestCase
             'customer',
             'detail-faktur',
             'faktur',
+            'laporan',
             'pegawai',
             'restock-plans',
             'stok',

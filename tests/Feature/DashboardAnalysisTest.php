@@ -109,7 +109,8 @@ class DashboardAnalysisTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'kasir']))
             ->get(route('dashboard'))
-            ->assertOk();
+            ->assertOk()
+            ->assertDontSee('Data operasional');
 
         auth()->logout();
 

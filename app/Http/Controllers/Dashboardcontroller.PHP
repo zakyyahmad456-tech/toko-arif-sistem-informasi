@@ -108,10 +108,11 @@ class DashboardController extends Controller
             }
         }
 
-        $totalBarang = Barang::count();
-        $totalCustomer = Customer::count();
-        $totalSupplier = Supplier::count();
-        $totalPegawai = Pegawai::count();
+        $isAdmin = auth()->user()?->isAdmin() ?? false;
+        $totalBarang = $isAdmin ? Barang::count() : 0;
+        $totalCustomer = $isAdmin ? Customer::count() : 0;
+        $totalSupplier = $isAdmin ? Supplier::count() : 0;
+        $totalPegawai = $isAdmin ? Pegawai::count() : 0;
 
         return view('dashboard', [
             'periode' => $periode,
