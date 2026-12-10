@@ -4,6 +4,14 @@
 @section('content')
 <form action="{{ route('faktur.store') }}" method="POST">
     @csrf
+    @unless($restockPlan)
+        <div class="alert" style="margin-bottom:16px;background:rgba(245,166,35,.08);border:1px solid rgba(245,166,35,.2);color:#d8b66d">
+            Faktur disimpan sebagai draft. Stok bertambah setelah pembelian dikonfirmasi.
+        </div>
+    @endunless
+    @if($restockPlan)
+        <input type="hidden" name="restock_plan_id" value="{{ $restockPlan->id }}">
+    @endif
 
     @if($restockPlan)
     <div class="alert" style="margin-bottom:16px;background:rgba(245,166,35,.08);border:1px solid rgba(245,166,35,.2);color:#d8b66d">
@@ -114,6 +122,10 @@
                                 <div class="item-row"
                                     style="display:grid;grid-template-columns:2fr 1fr 1fr 1fr 80px 120px 36px;gap:8px;margin-bottom:8px">
 
+                                    @if($restockPlan)
+                                        <input type="hidden" name="items[0][restock_plan_item_id]"
+                                            class="restock-plan-item-input" value="">
+                                    @endif
                                     <select name="items[0][id_barang]"
                                         class="barang-select" onchange="pilihBarang(this)" required>
                                         <option value="">— Pilih Barang —</option>
@@ -171,7 +183,7 @@
 
                 <button type="submit" class="btn btn-primary"
                     style="width:100%;justify-content:center">
-                    Simpan Faktur
+                    Simpan Draft Faktur
                 </button>
 
                 <a href="{{ route('faktur.index') }}" class="btn btn-secondary"
@@ -187,6 +199,7 @@
 let rowCount = 1;
 
 const namaSupplierTersedia = {{ Illuminate\Support\Js::from($suppliers->pluck('nama_supplier')) }};
+const isRestockPurchase = {{ Illuminate\Support\Js::from($restockPlan !== null) }};
 const daftarBarang = {{ Illuminate\Support\Js::from(
     $barangs->map(fn ($barang) => [
         'id' => $barang->id_barang,
@@ -233,6 +246,7 @@ function addItem() {
     row.style = 'display:grid;grid-template-columns:2fr 1fr 1fr 1fr 80px 120px 36px;gap:8px;margin-bottom:8px;min-width:850px';
 
     row.innerHTML = `
+        ${isRestockPurchase ? `<input type="hidden" name="items[${i}][restock_plan_item_id]" class="restock-plan-item-input" value="">` : ''}
         <select name="items[${i}][id_barang]"
             class="barang-select" onchange="pilihBarang(this)" required>
             ${buatPilihanBarang()}
@@ -301,6 +315,7 @@ prefilledPlanItems.forEach((item, index) => {
     const row = document.querySelectorAll('#items-container .item-row')[index];
     const select = row.querySelector('.barang-select');
     select.value = item.id_barang;
+    row.querySelector('.restock-plan-item-input').value = item.id;
     pilihBarang(select);
     row.querySelector('.qty-input').value = item.quantity;
     updateSubtotal(row.querySelector('.qty-input'));

@@ -139,6 +139,11 @@ class InventoryTransactionAuditTest extends TestCase
         $this->assertSame($supplier->id_supplier, $faktur->id_supplier);
         $this->assertEquals(5000, $faktur->total_jumlah_faktur);
         $this->assertEquals(5000, $detailPembelian->subtotal_faktur);
+        $this->assertSame('draft', $faktur->status);
+        $this->assertSame(12, (int) $barang->fresh()->stok);
+
+        $this->patch(route('faktur.confirm', $faktur))->assertRedirect();
+
         $this->assertSame(16, (int) $barang->fresh()->stok);
 
         $this->post(route('nota.store'), [

@@ -2,18 +2,24 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Crypt;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Crypt;
 
 class Faktur extends Model
 {
     use SoftDeletes;
 
-    protected $table      = 'faktur';
+    protected $table = 'faktur';
+
     protected $primaryKey = 'id_faktur';
-    public    $incrementing = false;
-    protected $keyType    = 'string';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
 
     public function getRouteKeyName(): string
     {
@@ -40,26 +46,40 @@ class Faktur extends Model
     protected $fillable = [
         'id_faktur', 'no_faktur', 'tanggal_faktur',
         'total_jumlah_faktur', 'file_faktur', 'id_supplier', 'id_pegawai',
+        'status', 'confirmed_at', 'cancelled_at', 'restock_plan_id',
     ];
 
-    public function supplier()
+    protected function casts(): array
+    {
+        return [
+            'confirmed_at' => 'datetime',
+            'cancelled_at' => 'datetime',
+        ];
+    }
+
+    public function supplier(): BelongsTo
     {
         return $this->belongsTo(Supplier::class, 'id_supplier', 'id_supplier');
     }
 
-    public function pegawai()
+    public function pegawai(): BelongsTo
     {
         return $this->belongsTo(Pegawai::class, 'id_pegawai', 'id_pegawai');
     }
 
-    public function detailFaktur()
+    public function detailFaktur(): HasMany
     {
         return $this->hasMany(DetailFaktur::class, 'id_faktur', 'id_faktur');
+    }
+
+    public function restockPlan(): BelongsTo
+    {
+        return $this->belongsTo(RestockPlan::class);
     }
 
     // ── Cek apakah faktur sudah terkunci (lebih dari 14 hari) ──
     public function isLocked(): bool
     {
-        return \Carbon\Carbon::parse($this->tanggal_faktur)->lt(now()->subDays(14)->startOfDay());
+        return Carbon::parse($this->tanggal_faktur)->lt(now()->subDays(14)->startOfDay());
     }
 }

@@ -157,10 +157,26 @@ class RestockPlanController extends Controller
     public function show(RestockPlan $restockPlan)
     {
         $restockPlan->load(['creator', 'items.barang']);
+        $eligiblePlanItemIds = $restockPlan->items()
+            ->whereDoesntHave('purchaseDetails', function ($query) {
+                $query->whereHas('faktur', fn ($fakturQuery) => $fakturQuery->whereIn('status', ['draft', 'confirmed']));
+            })
+            ->pluck('id')
+            ->all();
+        $purchaseHistory = $restockPlan->fakturs()
+            ->withTrashed()
+            ->with([
+                'supplier',
+                'detailFaktur' => fn ($query) => $query->withTrashed()->with('barang'),
+            ])
+            ->latest()
+            ->get();
 
         return view('restock-plans.show', [
             'plan' => $restockPlan,
             'costSummary' => $this->costSummary($restockPlan->items),
+            'purchaseHistory' => $purchaseHistory,
+            'eligiblePlanItemIds' => $eligiblePlanItemIds,
         ]);
     }
 

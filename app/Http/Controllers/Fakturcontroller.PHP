@@ -8,12 +8,14 @@ use App\Models\DetailFaktur;
 use App\Models\Faktur;
 use App\Models\Pegawai;
 use App\Models\RestockPlan;
+use App\Models\RestockPlanItem;
 use App\Models\StokMovement;
 use App\Models\Supplier;
 use App\Services\StockMovementReversal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class FakturController extends Controller
 {
@@ -41,19 +43,37 @@ class FakturController extends Controller
                 'supplier_group' => 'required|string|max:10',
             ]);
 
-            $restockPlan = RestockPlan::with('items')
-                ->findOrFail($validated['restock_plan_id']);
-            abort_unless($restockPlan->status === 'draft', 404);
+            $restockPlan = RestockPlan::findOrFail($validated['restock_plan_id']);
+            abort_unless(in_array($restockPlan->status, ['draft', 'in_progress'], true), 404);
 
-            $planItems = $restockPlan->items->filter(function ($item) use ($validated) {
-                return $validated['supplier_group'] === 'unassigned'
-                    ? $item->id_supplier === null
-                    : $item->id_supplier === $validated['supplier_group'];
-            })->values();
+            $planItems = $restockPlan->items()
+                ->whereDoesntHave('purchaseDetails', function ($query) {
+                    $query->whereHas('faktur', fn ($fakturQuery) => $fakturQuery->whereIn('status', ['draft', 'confirmed']));
+                })
+                ->get()
+                ->filter(function ($item) use ($validated) {
+                    return $validated['supplier_group'] === 'unassigned'
+                        ? $item->id_supplier === null
+                        : $item->id_supplier === $validated['supplier_group'];
+                })->values();
+
+            if ($request->boolean('items_selected')) {
+                $selectedIds = $request->validate([
+                    'items' => ['required', 'array', 'min:1'],
+                    'items.*' => ['required', 'integer', 'distinct', 'exists:restock_plan_items,id'],
+                ])['items'];
+                abort_if(
+                    collect($selectedIds)->diff($planItems->pluck('id'))->isNotEmpty(),
+                    422,
+                    'Produk pilihan tidak termasuk grup supplier pada rencana ini.',
+                );
+                $planItems = $planItems->whereIn('id', $selectedIds)->values();
+            }
 
             abort_if($planItems->isEmpty(), 404);
             $supplierPrefill = $planItems->first()->supplier_name;
             $restockPlanItems = $planItems->map(fn ($item) => [
+                'id' => $item->id,
                 'id_barang' => $item->id_barang,
                 'quantity' => $item->purchase_quantity,
             ])->all();
@@ -74,19 +94,85 @@ class FakturController extends Controller
         $validated = $request->validated();
 
         $faktur = DB::transaction(function () use ($validated) {
+            $plan = null;
+            $planItems = collect();
+            $planItemIds = collect($validated['items'])
+                ->pluck('restock_plan_item_id')
+                ->filter()
+                ->map(fn ($id) => (int) $id);
 
-            // 1. Cari atau buat supplier.
+            if (! empty($validated['restock_plan_id'])) {
+                $plan = RestockPlan::whereKey($validated['restock_plan_id'])
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if (! in_array($plan->status, ['draft', 'in_progress'], true)) {
+                    throw ValidationException::withMessages([
+                        'restock_plan_id' => 'Rencana restock ini tidak lagi dapat digunakan.',
+                    ]);
+                }
+
+                if ($planItemIds->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Pilih minimal satu rekomendasi restock untuk membuat faktur.',
+                    ]);
+                }
+
+                if ($planItemIds->count() !== $planItemIds->unique()->count()) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Produk rekomendasi duplikat tidak dapat dimasukkan.',
+                    ]);
+                }
+
+                $planItems = RestockPlanItem::where('restock_plan_id', $plan->getKey())
+                    ->whereIn('id', $planItemIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+                if ($planItems->count() !== $planItemIds->count()) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Satu atau lebih rekomendasi tidak termasuk rencana restock ini.',
+                    ]);
+                }
+
+                foreach ($planItems as $planItem) {
+                    $alreadyPurchased = $planItem->purchaseDetails()
+                        ->whereHas('faktur', fn ($query) => $query->whereIn('status', ['draft', 'confirmed']))
+                        ->exists();
+                    if ($alreadyPurchased) {
+                        throw ValidationException::withMessages([
+                            'items' => 'Produk rekomendasi sudah memiliki pembelian aktif.',
+                        ]);
+                    }
+                }
+            } elseif ($planItemIds->isNotEmpty()) {
+                throw ValidationException::withMessages([
+                    'restock_plan_id' => 'Rencana restock wajib dipilih untuk menghubungkan rekomendasi.',
+                ]);
+            }
+
+            foreach ($validated['items'] as $item) {
+                if (empty($item['restock_plan_item_id'])) {
+                    continue;
+                }
+                $planItem = $planItems->get((int) $item['restock_plan_item_id']);
+                if (! $planItem || $planItem->id_barang !== $item['id_barang']) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Produk pada faktur tidak cocok dengan rekomendasi restock.',
+                    ]);
+                }
+            }
+
             $idSupplier = $this->resolveSupplier($validated);
 
-            // 2. Hitung total pembelian.
             $total = 0;
-
             foreach ($validated['items'] as $item) {
                 $total += (int) $item['quantity']
                     * (float) $item['harga_satuan'];
             }
 
-            // 3. Simpan kepala faktur.
             $faktur = Faktur::create([
                 'id_faktur' => $this->generateFakturId(),
                 'no_faktur' => $validated['no_faktur'],
@@ -94,51 +180,48 @@ class FakturController extends Controller
                 'id_supplier' => $idSupplier,
                 'id_pegawai' => $validated['id_pegawai'] ?? null,
                 'total_jumlah_faktur' => $total,
+                'status' => 'draft',
+                'restock_plan_id' => $plan?->getKey(),
             ]);
 
-            // 4. Simpan detail barang berdasarkan ID barang.
+            $productIds = collect($validated['items'])
+                ->pluck('id_barang')
+                ->unique()
+                ->sort()
+                ->values();
+            $products = Barang::whereIn('id_barang', $productIds)
+                ->orderBy('id_barang')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id_barang');
+            if ($products->count() !== $productIds->count()) {
+                throw ValidationException::withMessages([
+                    'items' => 'Satu atau lebih barang sudah tidak tersedia.',
+                ]);
+            }
+
             foreach ($validated['items'] as $item) {
-
-                $barang = Barang::where(
-                    'id_barang',
-                    $item['id_barang']
-                )->lockForUpdate()->firstOrFail();
-
                 $quantity = (int) $item['quantity'];
                 $hargaBeli = (float) $item['harga_satuan'];
                 $subtotal = round($quantity * $hargaBeli, 2);
 
-                // 5. Simpan detail faktur.
-                $detail = DetailFaktur::create([
+                DetailFaktur::create([
                     'id_faktur' => $faktur->id_faktur,
-                    'id_barang' => $barang->id_barang,
+                    'id_barang' => $item['id_barang'],
                     'quantity' => $quantity,
                     'harga_beli' => $hargaBeli,
                     'subtotal_faktur' => $subtotal,
+                    'restock_plan_item_id' => $item['restock_plan_item_id'] ?? null,
                 ]);
-
-                // 6. Tambahkan stok jika sudah diverifikasi.
-                if ($barang->stok_terverifikasi) {
-
-                    $stokSebelum = (int) $barang->stok;
-                    $stokSesudah = $stokSebelum + $quantity;
-
-                    $barang->update([
-                        'stok' => $stokSesudah,
-                    ]);
-
-                    // 7. Catat pergerakan stok.
-                    StokMovement::create([
-                        'id_barang' => $barang->id_barang,
-                        'jenis' => 'masuk',
-                        'jumlah' => $quantity,
-                        'stok_sebelum' => $stokSebelum,
-                        'stok_sesudah' => $stokSesudah,
-                        'keterangan' => 'Pembelian melalui faktur '.$faktur->no_faktur,
-                        'referensi_tipe' => 'detail_faktur',
-                        'referensi_id' => $detail->id,
+                if (isset($item['restock_plan_item_id'])) {
+                    $planItems->get((int) $item['restock_plan_item_id'])->update([
+                        'purchase_quantity' => $quantity,
                     ]);
                 }
+            }
+
+            if ($plan) {
+                $this->syncRestockPlanStatus($plan);
             }
 
             return $faktur;
@@ -146,7 +229,96 @@ class FakturController extends Controller
 
         return redirect()
             ->route('faktur.show', $faktur)
-            ->with('success', 'Faktur pembelian berhasil disimpan.');
+            ->with('success', 'Draft faktur pembelian berhasil disimpan. Stok belum berubah.');
+    }
+
+    public function confirm(Faktur $faktur)
+    {
+        DB::transaction(function () use ($faktur) {
+            $lockedFaktur = Faktur::whereKey($faktur->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedFaktur->status !== 'draft') {
+                throw ValidationException::withMessages([
+                    'faktur' => 'Hanya draft faktur yang dapat dikonfirmasi.',
+                ]);
+            }
+
+            $plan = $lockedFaktur->restock_plan_id
+                ? RestockPlan::whereKey($lockedFaktur->restock_plan_id)->lockForUpdate()->firstOrFail()
+                : null;
+            $details = $lockedFaktur->detailFaktur()
+                ->orderBy('id_barang')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+            if ($details->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'faktur' => 'Faktur tanpa detail barang tidak dapat dikonfirmasi.',
+                ]);
+            }
+
+            $products = Barang::whereIn('id_barang', $details->pluck('id_barang')->unique())
+                ->orderBy('id_barang')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id_barang');
+
+            foreach ($details as $detail) {
+                $barang = $products->get($detail->id_barang);
+                if (! $barang || ! $barang->stok_terverifikasi) {
+                    throw ValidationException::withMessages([
+                        'stok' => 'Stok setiap barang harus diverifikasi sebelum faktur dikonfirmasi.',
+                    ]);
+                }
+
+                if (StokMovement::where('referensi_tipe', 'detail_faktur')
+                    ->where('referensi_id', $detail->getKey())
+                    ->exists()) {
+                    throw ValidationException::withMessages([
+                        'faktur' => 'Movement stok untuk detail faktur ini sudah tercatat.',
+                    ]);
+                }
+            }
+
+            foreach ($details as $detail) {
+                $barang = $products->get($detail->id_barang);
+                $stockBefore = (int) $barang->stok;
+                $quantity = (int) $detail->quantity;
+                $stockAfter = $stockBefore + $quantity;
+                if ($stockAfter > 2147483647) {
+                    throw ValidationException::withMessages([
+                        'stok' => 'Jumlah stok melebihi kapasitas penyimpanan.',
+                    ]);
+                }
+
+                $barang->update(['stok' => $stockAfter]);
+                StokMovement::create([
+                    'id_barang' => $barang->id_barang,
+                    'jenis' => 'masuk',
+                    'jumlah' => $quantity,
+                    'stok_sebelum' => $stockBefore,
+                    'stok_sesudah' => $stockAfter,
+                    'keterangan' => 'Pembelian melalui faktur '.$lockedFaktur->no_faktur,
+                    'referensi_tipe' => 'detail_faktur',
+                    'referensi_id' => $detail->getKey(),
+                ]);
+            }
+
+            $lockedFaktur->update([
+                'status' => 'confirmed',
+                'confirmed_at' => now(),
+            ]);
+
+            if ($plan) {
+                $this->syncRestockPlanStatus($plan);
+            }
+        });
+
+        return redirect()
+            ->route('faktur.show', $faktur)
+            ->with('success', 'Faktur dikonfirmasi. Stok dan histori movement berhasil diperbarui.');
     }
 
     public function show(Faktur $faktur)
@@ -154,7 +326,8 @@ class FakturController extends Controller
         $faktur->load(
             'supplier',
             'pegawai',
-            'detailFaktur.barang'
+            'detailFaktur.barang',
+            'restockPlan'
         );
 
         $barangs = Barang::all();
@@ -164,6 +337,7 @@ class FakturController extends Controller
 
     public function edit(Faktur $faktur)
     {
+        abort_unless($faktur->status === 'draft', 404);
         $faktur->load('detailFaktur.barang');
 
         $suppliers = Supplier::all();
@@ -198,6 +372,7 @@ class FakturController extends Controller
             $faktur = Faktur::whereKey($faktur->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
+            abort_unless($faktur->status === 'draft', 409, 'Hanya draft faktur yang dapat diubah.');
 
             $idSupplier = $this->resolveSupplier($validated);
 
@@ -223,6 +398,9 @@ class FakturController extends Controller
             $faktur = Faktur::whereKey($faktur->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
+            $plan = $faktur->restock_plan_id
+                ? RestockPlan::whereKey($faktur->restock_plan_id)->lockForUpdate()->firstOrFail()
+                : null;
 
             $details = $faktur->detailFaktur()
                 ->orderBy('id_barang')
@@ -230,12 +408,35 @@ class FakturController extends Controller
                 ->lockForUpdate()
                 ->get();
 
+            if ($faktur->status === 'confirmed') {
+                foreach ($details as $detail) {
+                    $reversals->reversePurchase($detail);
+                }
+            } else {
+                foreach ($details as $detail) {
+                    if (StokMovement::where('referensi_tipe', 'detail_faktur')
+                        ->where('referensi_id', $detail->getKey())
+                        ->exists()) {
+                        throw ValidationException::withMessages([
+                            'faktur' => 'Draft faktur memiliki movement stok yang tidak semestinya. Pembatalan ditolak.',
+                        ]);
+                    }
+                }
+            }
+
             foreach ($details as $detail) {
-                $reversals->reversePurchase($detail);
                 $detail->delete();
             }
 
+            $faktur->update([
+                'status' => 'cancelled',
+                'cancelled_at' => now(),
+            ]);
             $faktur->delete();
+
+            if ($plan) {
+                $this->syncRestockPlanStatus($plan);
+            }
         });
 
         return redirect()
@@ -314,6 +515,30 @@ class FakturController extends Controller
         }
 
         return $supplier->id_supplier;
+    }
+
+    private function syncRestockPlanStatus(RestockPlan $plan): void
+    {
+        if ($plan->status === 'cancelled') {
+            return;
+        }
+
+        $hasActivePurchase = $plan->fakturs()
+            ->whereIn('status', ['draft', 'confirmed'])
+            ->exists();
+        if (! $hasActivePurchase) {
+            $plan->update(['status' => 'draft']);
+
+            return;
+        }
+
+        $hasUnconfirmedItems = $plan->items()
+            ->whereDoesntHave('purchaseDetails', function ($query) {
+                $query->whereHas('faktur', fn ($fakturQuery) => $fakturQuery->where('status', 'confirmed'));
+            })
+            ->exists();
+
+        $plan->update(['status' => $hasUnconfirmedItems ? 'in_progress' : 'completed']);
     }
 
     private function generateFakturId(): string

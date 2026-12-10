@@ -92,6 +92,7 @@ class StockCancellationTest extends TestCase
         ])->assertRedirect();
 
         $faktur = Faktur::firstOrFail();
+        $this->patch(route('faktur.confirm', $faktur))->assertRedirect();
         $detail = $faktur->detailFaktur()->firstOrFail();
         $source = StokMovement::where('referensi_tipe', 'detail_faktur')
             ->where('referensi_id', $detail->getKey())
@@ -135,7 +136,7 @@ class StockCancellationTest extends TestCase
         $this->assertDatabaseHas('faktur', ['id_faktur' => 'FKT002']);
     }
 
-    public function test_cancelling_individual_details_adds_reversals_and_retries_do_not_repeat_stock_changes(): void
+    public function test_cancelling_a_draft_purchase_detail_does_not_change_stock(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
         $barangJual = $this->createVerifiedBarang('DTL001', 8);
@@ -175,22 +176,15 @@ class StockCancellationTest extends TestCase
             ]],
         ])->assertRedirect();
         $detailFaktur = DetailFaktur::firstOrFail();
-        $sourceFaktur = StokMovement::where('referensi_tipe', 'detail_faktur')
-            ->where('referensi_id', $detailFaktur->getKey())
-            ->firstOrFail();
         $deleteFakturDetailUrl = route('detail-faktur.destroy', $detailFaktur);
 
         $this->delete($deleteFakturDetailUrl)->assertRedirect();
         $this->assertSame(4, (int) $barangBeli->fresh()->stok);
         $this->assertSoftDeleted('detail_faktur', ['id' => $detailFaktur->getKey()]);
-        $this->assertDatabaseHas('stok_movements', [
-            'dibalik_dari_id' => $sourceFaktur->getKey(),
-            'jenis' => 'keluar',
-        ]);
         $this->delete($deleteFakturDetailUrl)->assertNotFound();
         $this->assertSame(4, (int) $barangBeli->fresh()->stok);
 
-        $this->assertSame(4, StokMovement::count());
+        $this->assertSame(2, StokMovement::count());
     }
 
     public function test_detail_add_and_edit_flows_still_adjust_stock(): void
@@ -208,6 +202,7 @@ class StockCancellationTest extends TestCase
             'no_faktur' => 'EDIT-INV',
             'tanggal_faktur' => now()->toDateString(),
             'total_jumlah_faktur' => 0,
+            'status' => 'draft',
         ]);
 
         $this->actingAs($admin)->post(route('detail-nota.store'), [
@@ -234,7 +229,7 @@ class StockCancellationTest extends TestCase
             'harga_beli' => 1200,
         ])->assertRedirect();
         $detailFaktur = $faktur->detailFaktur()->firstOrFail();
-        $this->assertSame(6, (int) $barangBeli->fresh()->stok);
+        $this->assertSame(4, (int) $barangBeli->fresh()->stok);
 
         $this->put(route('detail-faktur.update', $detailFaktur), [
             'id_faktur' => $faktur->id_faktur,
@@ -242,6 +237,9 @@ class StockCancellationTest extends TestCase
             'quantity' => 3,
             'harga_beli' => 1300,
         ])->assertRedirect();
+        $this->assertSame(4, (int) $barangBeli->fresh()->stok);
+
+        $this->patch(route('faktur.confirm', $faktur))->assertRedirect();
         $this->assertSame(7, (int) $barangBeli->fresh()->stok);
     }
 
@@ -317,7 +315,7 @@ class StockCancellationTest extends TestCase
         }
     }
 
-    public function test_repeated_purchase_edits_append_movements_and_cancellation_reverses_only_the_active_event(): void
+    public function test_draft_purchase_edits_do_not_change_stock_and_cancellation_reverses_confirmation_once(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
         $barangA = $this->createVerifiedBarang('EDITBUYA', 5);
@@ -336,20 +334,6 @@ class StockCancellationTest extends TestCase
 
         $faktur = Faktur::firstOrFail();
         $detail = $faktur->detailFaktur()->firstOrFail();
-        $initialSource = StokMovement::where('referensi_tipe', 'detail_faktur')
-            ->where('referensi_id', $detail->getKey())
-            ->firstOrFail();
-        $initialState = $this->movementState($initialSource);
-
-        $this->put(route('detail-faktur.update', $detail), [
-            'id_faktur' => $faktur->id_faktur,
-            'id_barang' => $barangA->id_barang,
-            'quantity' => 3,
-            'harga_beli' => 1100,
-        ])->assertRedirect();
-
-        $this->assertSame(1, StokMovement::count());
-        $this->assertSame($initialState, $this->movementState($initialSource->fresh()));
 
         foreach ([
             [$barangA, 5],
@@ -365,24 +349,21 @@ class StockCancellationTest extends TestCase
             ])->assertRedirect();
         }
 
-        $sources = StokMovement::where('referensi_tipe', 'detail_faktur')
-            ->where('referensi_id', $detail->getKey())
-            ->orderBy('id')
-            ->get();
-        $sourceStates = $sources->mapWithKeys(
-            fn (StokMovement $source) => [$source->getKey() => $this->movementState($source)]
-        );
+        $this->assertSame(5, (int) $barangA->fresh()->stok);
+        $this->assertSame(4, (int) $barangB->fresh()->stok);
+        $this->assertSame(2, (int) $barangC->fresh()->stok);
+        $this->assertSame(0, StokMovement::count());
 
-        $this->assertCount(5, $sources);
-        $this->assertSame($initialState, $this->movementState($initialSource->fresh()));
+        $this->patch(route('faktur.confirm', $faktur))->assertRedirect();
+        $source = StokMovement::where('referensi_tipe', 'detail_faktur')
+            ->where('referensi_id', $detail->getKey())
+            ->firstOrFail();
+        $this->assertSame('EDITBUYC', $detail->fresh()->id_barang);
+        $this->assertSame(8, (int) $detail->fresh()->quantity);
         $this->assertSame(5, (int) $barangA->fresh()->stok);
         $this->assertSame(4, (int) $barangB->fresh()->stok);
         $this->assertSame(10, (int) $barangC->fresh()->stok);
-
-        foreach ($sources->take(4) as $source) {
-            $this->assertSame(1, StokMovement::where('dibalik_dari_id', $source->getKey())->count());
-        }
-        $this->assertSame(0, StokMovement::where('dibalik_dari_id', $sources->last()->getKey())->count());
+        $this->assertSame(1, StokMovement::count());
 
         $this->delete(route('faktur.destroy', $faktur))
             ->assertRedirect(route('faktur.index'));
@@ -390,14 +371,8 @@ class StockCancellationTest extends TestCase
         $this->assertSame(5, (int) $barangA->fresh()->stok);
         $this->assertSame(4, (int) $barangB->fresh()->stok);
         $this->assertSame(2, (int) $barangC->fresh()->stok);
-        $this->assertSame(10, StokMovement::count());
-
-        foreach ($sourceStates as $sourceId => $state) {
-            $this->assertSame(
-                $state,
-                $this->movementState(StokMovement::findOrFail($sourceId))
-            );
-        }
+        $this->assertSame(1, StokMovement::where('dibalik_dari_id', $source->getKey())->count());
+        $this->assertSame(2, StokMovement::count());
     }
 
     public function test_unchanged_sale_quantities_do_not_write_movements_and_mass_update_rejects_duplicate_details(): void
@@ -682,6 +657,7 @@ class StockCancellationTest extends TestCase
             ],
         ])->assertRedirect();
         $faktur = Faktur::firstOrFail();
+        $this->patch(route('faktur.confirm', $faktur))->assertRedirect();
         $details = $faktur->detailFaktur()->orderBy('id_barang')->get();
         $showUrl = route('faktur.show', $faktur);
         $sourceStates = StokMovement::where('referensi_tipe', 'detail_faktur')

@@ -79,6 +79,7 @@ Route::middleware('auth')->group(function () {
 
         // Faktur Pembelian
         Route::get('faktur/{faktur}/print', [Fakturcontroller::class, 'print'])->name('faktur.print');
+        Route::patch('faktur/{faktur}/confirm', [Fakturcontroller::class, 'confirm'])->name('faktur.confirm');
         Route::post('faktur/{faktur}/upload', [Fakturcontroller::class, 'upload'])->name('faktur.upload');
         Route::delete('faktur/{faktur}/delete-file', [Fakturcontroller::class, 'deleteFile'])->name('faktur.delete-file');
 

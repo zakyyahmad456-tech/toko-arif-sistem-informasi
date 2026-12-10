@@ -21,10 +21,12 @@ class StoreFakturRequest extends FormRequest
             'alamat_supplier' => 'nullable|string|max:255',
             'no_telp_supplier' => 'nullable|string|max:20',
             'id_pegawai' => 'nullable|exists:pegawai,id_pegawai',
+            'restock_plan_id' => 'nullable|integer|exists:restock_plans,id',
 
             'items' => 'required|array|min:1',
             'items.*.id_barang' => 'required|exists:barang,id_barang',
-            'items.*.quantity' => 'required|integer|min:1',
+            'items.*.restock_plan_item_id' => 'nullable|integer|exists:restock_plan_items,id',
+            'items.*.quantity' => 'required|integer|min:1|max:2147483647',
             'items.*.harga_satuan' => 'required|numeric|min:0',
             'items.*.subtotal_faktur' => 'nullable|numeric|min:0',
         ];
