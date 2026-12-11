@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Barang;
-use App\Models\StokMovement;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -18,47 +17,25 @@ class StokController extends Controller
         return view('stok.index', compact('barangs'));
     }
 
-    // Menyimpan hasil penghitungan stok fisik
+    // Batas minimum dapat dikelola tanpa mengubah stok saat ini.
     public function update(Request $request, string $id_barang)
     {
-        $request->validate([
-            'stok' => 'required|integer|min:0',
-            'stok_minimum' => 'required|integer|min:0',
+        $validated = $request->validate([
+            'stok_minimum' => 'required|integer|min:0|max:2147483647',
         ]);
 
-        DB::transaction(function () use ($request, $id_barang) {
-
+        DB::transaction(function () use ($validated, $id_barang) {
             $barang = Barang::where('id_barang', $id_barang)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $stokSebelum = $barang->stok;
-            $stokSesudah = $request->stok;
-
-            $jumlahPerubahan = abs($stokSesudah - $stokSebelum);
-
-            $keterangan = $barang->stok_terverifikasi
-                ? 'Penyesuaian stok berdasarkan penghitungan fisik.'
-                : 'Verifikasi stok awal berdasarkan penghitungan fisik.';
-
             $barang->update([
-                'stok' => $stokSesudah,
-                'stok_minimum' => $request->stok_minimum,
-                'stok_terverifikasi' => true,
-            ]);
-
-            StokMovement::create([
-                'id_barang' => $barang->id_barang,
-                'jenis' => 'penyesuaian',
-                'jumlah' => $jumlahPerubahan,
-                'stok_sebelum' => $stokSebelum,
-                'stok_sesudah' => $stokSesudah,
-                'keterangan' => $keterangan,
+                'stok_minimum' => $validated['stok_minimum'],
             ]);
         });
 
         return redirect()
             ->route('stok.index')
-            ->with('success', 'Stok barang berhasil diperbarui.');
+            ->with('success', 'Batas minimum stok berhasil diperbarui. Gunakan Stock Opname untuk mengubah stok.');
     }
 }
