@@ -7,9 +7,10 @@
     <div style="padding:20px;">
         <h3 style="margin-bottom:8px;">Manajemen Persediaan</h3>
         <p class="text-muted">
-            Kelola jumlah stok dan batas minimum persediaan barang.
+            Stok fisik diperbarui melalui Stock Opname setelah hasil ditinjau dan dikonfirmasi.
             Stok yang belum diverifikasi tidak digunakan untuk analisis restock.
         </p>
+        <a href="{{ route('stock-opname.index') }}" class="btn btn-primary btn-sm">Buka Stock Opname</a>
     </div>
 
     <div class="table-wrap">
@@ -21,7 +22,7 @@
                     <th>Stok Saat Ini</th>
                     <th>Status</th>
                     <th>Stok Minimum</th>
-                    <th>Pengaturan Stok</th>
+                    <th>Batas Minimum</th>
                 </tr>
             </thead>
 
@@ -80,15 +81,6 @@
                             @method('PUT')
 
                             <div style="margin-bottom:8px;">
-                                <label>Jumlah Stok</label>
-                                <input type="number"
-                                       name="stok"
-                                       min="0"
-                                       required
-                                       value="{{ $b->stok }}">
-                            </div>
-
-                            <div style="margin-bottom:8px;">
                                 <label>Stok Minimum</label>
                                 <input type="number"
                                        name="stok_minimum"
@@ -99,7 +91,7 @@
 
                             <button type="submit"
                                     class="btn btn-primary btn-sm">
-                                Simpan Stok
+                                Simpan Batas Minimum
                             </button>
                         </form>
                     </td>

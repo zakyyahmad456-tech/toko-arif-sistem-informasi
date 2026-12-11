@@ -8,6 +8,7 @@ use App\Models\DetailFaktur;
 use App\Models\DetailNota;
 use App\Models\Faktur;
 use App\Models\Nota;
+use App\Models\StockOpname;
 use App\Models\StokMovement;
 use App\Models\Supplier;
 use App\Models\User;
@@ -40,10 +41,15 @@ class DatabaseIntegrityAuditTest extends TestCase
             'stok_terverifikasi' => true,
         ]);
 
-        $this->actingAs($admin)->put(route('stok.update', $barang->id_barang), [
-            'stok' => 20,
-            'stok_minimum' => 3,
-        ])->assertRedirect(route('stok.index'));
+        $this->actingAs($admin)->post(route('stock-opname.store'))->assertRedirect();
+        $opname = StockOpname::latest('id')->firstOrFail();
+        $this->put(route('stock-opname.update', $opname), [
+            'items' => [[
+                'id' => $opname->items()->value('id'),
+                'stok_fisik' => 20,
+            ]],
+        ])->assertRedirect();
+        $this->post(route('stock-opname.confirm', $opname))->assertRedirect();
 
         $this->post(route('faktur.store'), [
             'no_faktur' => 'INTEGRITY-PURCHASE-001',
@@ -128,6 +134,8 @@ class DatabaseIntegrityAuditTest extends TestCase
                 $this->assertTrue(DetailNota::withTrashed()->whereKey($movement->referensi_id)->exists());
             } elseif ($movement->referensi_tipe === 'detail_faktur') {
                 $this->assertTrue(DetailFaktur::withTrashed()->whereKey($movement->referensi_id)->exists());
+            } elseif ($movement->referensi_tipe === 'stock_opname_item') {
+                $this->assertDatabaseHas('stock_opname_items', ['id' => $movement->referensi_id]);
             } else {
                 $this->assertNull($movement->referensi_id);
             }

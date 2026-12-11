@@ -12,6 +12,7 @@ use App\Http\Controllers\Notacontroller;
 use App\Http\Controllers\Pegawaicontroller;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RestockPlanController;
+use App\Http\Controllers\StockOpnameController;
 use App\Http\Controllers\StokController;
 use App\Http\Controllers\Suppliercontroller;
 use App\Http\Controllers\UserController;
@@ -79,6 +80,16 @@ Route::middleware('auth')->group(function () {
 
         Route::put('/stok/{id_barang}', [StokController::class, 'update'])
             ->name('stok.update');
+        Route::get('/stock-opname', [StockOpnameController::class, 'index'])
+            ->name('stock-opname.index');
+        Route::post('/stock-opname', [StockOpnameController::class, 'store'])
+            ->name('stock-opname.store');
+        Route::get('/stock-opname/{stockOpname}', [StockOpnameController::class, 'show'])
+            ->name('stock-opname.show');
+        Route::put('/stock-opname/{stockOpname}', [StockOpnameController::class, 'update'])
+            ->name('stock-opname.update');
+        Route::post('/stock-opname/{stockOpname}/confirm', [StockOpnameController::class, 'confirm'])
+            ->name('stock-opname.confirm');
         Route::resource('customer', Customercontroller::class);
         Route::resource('supplier', Suppliercontroller::class);
         Route::resource('pegawai', Pegawaicontroller::class);

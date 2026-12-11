@@ -25,6 +25,7 @@ class RoleAccessAuditTest extends TestCase
             'laporan',
             'pegawai',
             'restock-plans',
+            'stock-opname',
             'stok',
             'supplier',
             'users',

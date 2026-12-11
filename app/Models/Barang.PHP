@@ -8,8 +8,11 @@ use Illuminate\Support\Facades\Crypt;
 class Barang extends Model
 {
     protected $table = 'barang';
+
     protected $primaryKey = 'id_barang';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     public function getRouteKeyName(): string
@@ -35,15 +38,15 @@ class Barang extends Model
     }
 
     protected $fillable = [
-    'id_barang',
-    'nama_barang',
-    'harga',
-    'disc',
-    'satuan',
-    'stok',
-    'stok_minimum',
-    'stok_terverifikasi',
-];
+        'id_barang',
+        'nama_barang',
+        'harga',
+        'disc',
+        'satuan',
+        'stok',
+        'stok_minimum',
+        'stok_terverifikasi',
+    ];
 
     public function detailNota()
     {
@@ -58,5 +61,10 @@ class Barang extends Model
     public function stokMovements()
     {
         return $this->hasMany(StokMovement::class, 'id_barang', 'id_barang');
+    }
+
+    public function stockOpnameItems()
+    {
+        return $this->hasMany(StockOpnameItem::class, 'id_barang', 'id_barang');
     }
 }

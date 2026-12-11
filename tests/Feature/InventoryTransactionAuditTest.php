@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Barang;
 use App\Models\Faktur;
 use App\Models\Nota;
+use App\Models\StockOpname;
 use App\Models\StokMovement;
 use App\Models\Supplier;
 use App\Models\User;
@@ -116,9 +117,18 @@ class InventoryTransactionAuditTest extends TestCase
         ]);
 
         $this->actingAs($admin)->put(route('stok.update', $barang->id_barang), [
-            'stok' => 12,
             'stok_minimum' => 3,
         ])->assertRedirect(route('stok.index'));
+
+        $this->post(route('stock-opname.store'))->assertRedirect();
+        $opname = StockOpname::latest('id')->firstOrFail();
+        $this->put(route('stock-opname.update', $opname), [
+            'items' => [[
+                'id' => $opname->items()->value('id'),
+                'stok_fisik' => 12,
+            ]],
+        ])->assertRedirect();
+        $this->post(route('stock-opname.confirm', $opname))->assertRedirect();
 
         $adjustment = StokMovement::latest('id')->firstOrFail();
         $this->assertSame('penyesuaian', $adjustment->jenis);
@@ -241,7 +251,7 @@ class InventoryTransactionAuditTest extends TestCase
         $this->get(route('nota.index'))->assertRedirect(route('login'));
     }
 
-    public function test_stock_adjustment_rejects_negative_values_without_changing_stock_or_history(): void
+    public function test_negative_stock_minimum_is_rejected_without_changing_stock_or_history(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
         $barang = Barang::create([
@@ -256,10 +266,9 @@ class InventoryTransactionAuditTest extends TestCase
         $this->actingAs($admin)
             ->from(route('stok.index'))
             ->put(route('stok.update', $barang->id_barang), [
-                'stok' => -1,
                 'stok_minimum' => -2,
             ])
-            ->assertSessionHasErrors(['stok', 'stok_minimum']);
+            ->assertSessionHasErrors(['stok_minimum']);
 
         $this->assertSame(5, (int) $barang->fresh()->stok);
         $this->assertSame(0, StokMovement::count());
