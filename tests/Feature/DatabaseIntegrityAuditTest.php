@@ -66,6 +66,7 @@ class DatabaseIntegrityAuditTest extends TestCase
         $detailFaktur = $faktur->detailFaktur()->firstOrFail();
         $this->assertSame($supplier->id_supplier, $faktur->id_supplier);
         $this->assertEquals(3600, $faktur->total_jumlah_faktur);
+        $this->patch(route('faktur.confirm', $faktur))->assertRedirect();
 
         $this->post(route('nota.store'), [
             'tanggal_nota' => now()->toDateString(),

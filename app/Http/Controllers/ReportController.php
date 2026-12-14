@@ -102,6 +102,7 @@ class ReportController extends Controller
                 'date_format:Y-m-d',
                 'before_or_equal:today',
                 'required_with:tanggal_selesai',
+                'before_or_equal:tanggal_selesai',
             ],
             'tanggal_selesai' => [
                 'nullable',
