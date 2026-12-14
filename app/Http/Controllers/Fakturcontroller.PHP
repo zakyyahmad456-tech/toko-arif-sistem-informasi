@@ -167,19 +167,13 @@ class FakturController extends Controller
 
             $idSupplier = $this->resolveSupplier($validated);
 
-            $total = 0;
-            foreach ($validated['items'] as $item) {
-                $total += (int) $item['quantity']
-                    * (float) $item['harga_satuan'];
-            }
-
             $faktur = Faktur::create([
                 'id_faktur' => $this->generateFakturId(),
                 'no_faktur' => $validated['no_faktur'],
                 'tanggal_faktur' => $validated['tanggal_faktur'],
                 'id_supplier' => $idSupplier,
                 'id_pegawai' => $validated['id_pegawai'] ?? null,
-                'total_jumlah_faktur' => $total,
+                'total_jumlah_faktur' => 0,
                 'status' => 'draft',
                 'restock_plan_id' => $plan?->getKey(),
             ]);
@@ -202,7 +196,7 @@ class FakturController extends Controller
 
             foreach ($validated['items'] as $item) {
                 $quantity = (int) $item['quantity'];
-                $hargaBeli = (float) $item['harga_satuan'];
+                $hargaBeli = round((float) $item['harga_satuan'], 2);
                 $subtotal = round($quantity * $hargaBeli, 2);
 
                 DetailFaktur::create([
@@ -219,6 +213,9 @@ class FakturController extends Controller
                     ]);
                 }
             }
+
+            $faktur->total_jumlah_faktur = $faktur->detailFaktur()->sum('subtotal_faktur');
+            $faktur->save();
 
             if ($plan) {
                 $this->syncRestockPlanStatus($plan);
@@ -458,6 +455,7 @@ class FakturController extends Controller
     public function deleteFile(Faktur $faktur)
     {
         if ($faktur->file_faktur) {
+            Storage::disk('local')->delete($faktur->file_faktur);
             Storage::disk('public')->delete($faktur->file_faktur);
 
             $faktur->update([
@@ -470,6 +468,52 @@ class FakturController extends Controller
             ->with('success', 'File faktur berhasil dihapus.');
     }
 
+    public function file(Faktur $faktur)
+    {
+        $disk = $this->fileDisk($faktur);
+        $storage = Storage::disk($disk);
+        $path = $faktur->file_faktur;
+        $mimeType = $storage->mimeType($path);
+        $contentType = in_array($mimeType, ['application/pdf', 'image/jpeg', 'image/png'], true)
+            ? $mimeType
+            : 'application/octet-stream';
+
+        return response()->file($storage->path($path), [
+            'Content-Type' => $contentType,
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function downloadFile(Faktur $faktur)
+    {
+        $disk = $this->fileDisk($faktur);
+        $path = $faktur->file_faktur;
+
+        return Storage::disk($disk)->download($path, basename($path), [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function legacyFile(string $path)
+    {
+        $faktur = Faktur::where('file_faktur', 'faktur/'.$path)->firstOrFail();
+
+        return $this->file($faktur);
+    }
+
+    private function fileDisk(Faktur $faktur): string
+    {
+        abort_unless($faktur->file_faktur, 404);
+
+        foreach (['local', 'public'] as $disk) {
+            if (Storage::disk($disk)->exists($faktur->file_faktur)) {
+                return $disk;
+            }
+        }
+
+        abort(404);
+    }
+
     public function upload(Request $request, Faktur $faktur)
     {
         $request->validate([
@@ -477,10 +521,10 @@ class FakturController extends Controller
         ]);
 
         $path = $request->file('file_faktur')
-            ->store('faktur', 'public');
+            ->store('faktur', 'local');
 
-        if ($faktur->file_faktur) {
-            Storage::disk('public')->delete($faktur->file_faktur);
+        if ($faktur->file_faktur && Storage::disk('local')->exists($faktur->file_faktur)) {
+            Storage::disk('local')->delete($faktur->file_faktur);
         }
 
         $faktur->update([

@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Barang;
 use App\Models\Customer;
+use App\Models\Faktur;
 use App\Models\Nota;
+use App\Models\Pegawai;
 use App\Models\StokMovement;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,6 +29,7 @@ class RoleAccessAuditTest extends TestCase
             'restock-plans',
             'stock-opname',
             'stok',
+            'storage/faktur',
             'supplier',
             'users',
         ];
@@ -220,5 +223,46 @@ class RoleAccessAuditTest extends TestCase
         $this->assertSame(1, StokMovement::whereNotNull('dibalik_dari_id')->count());
         $this->assertDatabaseMissing('users', ['email' => 'unauthorized@example.test']);
         $this->assertDatabaseHas('customer', ['id_customer' => $customer->id_customer]);
+    }
+
+    public function test_employees_with_soft_deleted_transaction_history_cannot_be_deleted(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $salesEmployee = Pegawai::create(['nama_pegawai' => 'Pegawai Penjualan']);
+        $nota = Nota::create([
+            'id_nota' => 'ROLESALE02',
+            'tanggal_nota' => now()->toDateString(),
+            'id_pegawai' => $salesEmployee->id_pegawai,
+            'total_jumlah_nota' => 0,
+        ]);
+        $nota->delete();
+
+        $purchaseEmployee = Pegawai::create(['nama_pegawai' => 'Pegawai Pembelian']);
+        $faktur = Faktur::create([
+            'id_faktur' => 'FKTROLE002',
+            'no_faktur' => 'ROLE-INV-002',
+            'tanggal_faktur' => now()->toDateString(),
+            'id_pegawai' => $purchaseEmployee->id_pegawai,
+            'total_jumlah_faktur' => 0,
+        ]);
+        $faktur->delete();
+
+        foreach ([$salesEmployee, $purchaseEmployee] as $pegawai) {
+            $this->actingAs($admin)
+                ->from(route('pegawai.index'))
+                ->delete(route('pegawai.destroy', $pegawai))
+                ->assertRedirect(route('pegawai.index'))
+                ->assertSessionHas('error');
+        }
+
+        $this->assertDatabaseHas('pegawai', ['id_pegawai' => $salesEmployee->id_pegawai]);
+        $this->assertDatabaseHas('pegawai', ['id_pegawai' => $purchaseEmployee->id_pegawai]);
+        $this->assertSoftDeleted('nota', ['id_nota' => $nota->id_nota]);
+        $this->assertSoftDeleted('faktur', ['id_faktur' => $faktur->id_faktur]);
+
+        $unusedEmployee = Pegawai::create(['nama_pegawai' => 'Pegawai Tanpa Riwayat']);
+        $this->delete(route('pegawai.destroy', $unusedEmployee))
+            ->assertRedirect(route('pegawai.index'));
+        $this->assertDatabaseMissing('pegawai', ['id_pegawai' => $unusedEmployee->id_pegawai]);
     }
 }

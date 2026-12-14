@@ -69,8 +69,8 @@ class BarangController extends Controller
                 ->firstOrFail();
 
             if (
-                $barang->detailNota()->exists()
-                || $barang->detailFaktur()->exists()
+                $barang->detailNota()->withTrashed()->exists()
+                || $barang->detailFaktur()->withTrashed()->exists()
                 || $barang->stokMovements()->exists()
                 || $barang->stockOpnameItems()->exists()
             ) {

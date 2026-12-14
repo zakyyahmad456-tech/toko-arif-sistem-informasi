@@ -50,8 +50,8 @@ class DetailFakturController extends Controller
                 ->firstOrFail();
 
             $quantity = (int) $validated['quantity'];
-            $hargaBeli = $validated['harga_beli'];
-            $subtotal = $quantity * $hargaBeli;
+            $hargaBeli = round((float) $validated['harga_beli'], 2);
+            $subtotal = round($quantity * $hargaBeli, 2);
 
             $detail = DetailFaktur::create([
                 'id_faktur' => $validated['id_faktur'],
@@ -165,8 +165,8 @@ class DetailFakturController extends Controller
                 (string) $validated['id_barang'],
                 $quantity,
             );
-            $hargaBeli = $validated['harga_beli'];
-            $subtotal = $quantity * $hargaBeli;
+            $hargaBeli = round((float) $validated['harga_beli'], 2);
+            $subtotal = round($quantity * $hargaBeli, 2);
 
             $detail->update([
                 'id_faktur' => $validated['id_faktur'],

@@ -95,11 +95,11 @@ class StockMovementReversal
         $barangLama = $barangs->get($source->id_barang);
         $barangBaru = $barangs->get($newBarangId);
 
-        if (!$barangLama || !$barangBaru) {
+        if (! $barangLama || ! $barangBaru) {
             $this->reject('Barang pada histori transaksi tidak ditemukan.');
         }
 
-        if (!$barangLama->stok_terverifikasi || !$barangBaru->stok_terverifikasi) {
+        if (! $barangLama->stok_terverifikasi || ! $barangBaru->stok_terverifikasi) {
             $this->reject('Stok barang belum terverifikasi. Perubahan tidak dilakukan.');
         }
 
@@ -137,7 +137,7 @@ class StockMovementReversal
             ->lockForUpdate()
             ->firstOrFail();
 
-        if (!$barang->stok_terverifikasi) {
+        if (! $barang->stok_terverifikasi) {
             $this->reject('Stok barang belum terverifikasi. Pembatalan tidak dilakukan.');
         }
 
@@ -159,7 +159,7 @@ class StockMovementReversal
                 || (int) $source->referensi_id !== $detailId
                 || $source->jenis !== $originalType
                 || (int) $source->jumlah < 1
-                || !$this->hasValidSnapshot($source)
+                || ! $this->hasValidSnapshot($source)
             ) {
                 $this->reject('Rantai movement detail tidak konsisten. Periksa histori sebelum melanjutkan.');
             }
@@ -175,7 +175,7 @@ class StockMovementReversal
             $source->setRelation('validatedReversal', $reversals->first());
             $reversal = $reversals->first();
 
-            if ($reversal && !$this->isValidReversal($source, $reversal)) {
+            if ($reversal && ! $this->isValidReversal($source, $reversal)) {
                 $this->reject('Reversal movement tidak cocok dengan sumbernya. Periksa histori sebelum melanjutkan.');
             }
         }
@@ -242,6 +242,10 @@ class StockMovementReversal
 
         if ($source->jenis === 'keluar') {
             $reversalType = 'masuk';
+            if ($stockBefore < 0 || $stockBefore > 2147483647 - $quantity) {
+                $this->reject('Stok akan melebihi kapasitas penyimpanan saat pembalikan. Operasi tidak dilakukan.');
+            }
+
             $stockAfter = $stockBefore + $quantity;
         } else {
             if ($stockBefore < $quantity) {
@@ -260,8 +264,8 @@ class StockMovementReversal
             'jumlah' => $quantity,
             'stok_sebelum' => $stockBefore,
             'stok_sesudah' => $stockAfter,
-            'keterangan' => 'Pembalikan movement #' . $source->getKey()
-                . ' (' . $referenceType . ')',
+            'keterangan' => 'Pembalikan movement #'.$source->getKey()
+                .' ('.$referenceType.')',
             'referensi_tipe' => null,
             'referensi_id' => null,
             'dibalik_dari_id' => $source->getKey(),
@@ -275,7 +279,7 @@ class StockMovementReversal
         int $quantity,
         string $sourceType,
     ): void {
-        if (!$barang->stok_terverifikasi) {
+        if (! $barang->stok_terverifikasi) {
             $this->reject('Stok barang belum terverifikasi. Perubahan tidak dilakukan.');
         }
 
@@ -283,11 +287,15 @@ class StockMovementReversal
 
         if ($sourceType === 'keluar') {
             if ($stockBefore < $quantity) {
-                $this->reject('Stok tidak mencukupi untuk perubahan penjualan. Stok tersedia: ' . $stockBefore);
+                $this->reject('Stok tidak mencukupi untuk perubahan penjualan. Stok tersedia: '.$stockBefore);
             }
 
             $stockAfter = $stockBefore - $quantity;
         } else {
+            if ($stockBefore < 0 || $stockBefore > 2147483647 - $quantity) {
+                $this->reject('Stok akan melebihi kapasitas penyimpanan. Perubahan tidak dilakukan.');
+            }
+
             $stockAfter = $stockBefore + $quantity;
         }
 
@@ -300,7 +308,7 @@ class StockMovementReversal
             'stok_sebelum' => $stockBefore,
             'stok_sesudah' => $stockAfter,
             'keterangan' => ($sourceType === 'keluar' ? 'Penjualan' : 'Pembelian')
-                . ' detail #' . $detailId . ' (koreksi)',
+                .' detail #'.$detailId.' (koreksi)',
             'referensi_tipe' => $referenceType,
             'referensi_id' => $detailId,
             'dibalik_dari_id' => null,

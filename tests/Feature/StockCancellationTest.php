@@ -7,6 +7,7 @@ use App\Models\DetailFaktur;
 use App\Models\DetailNota;
 use App\Models\Faktur;
 use App\Models\Nota;
+use App\Models\StockOpname;
 use App\Models\StokMovement;
 use App\Models\User;
 use App\Services\StockMovementReversal;
@@ -632,6 +633,46 @@ class StockCancellationTest extends TestCase
         $this->assertSoftDeleted('detail_nota', ['id' => $detailNota->getKey()]);
         $this->assertSoftDeleted('faktur', ['id_faktur' => $faktur->id_faktur]);
         $this->assertSoftDeleted('detail_faktur', ['id' => $detailFaktur->getKey()]);
+    }
+
+    public function test_sale_cancellation_cannot_overflow_the_stock_column(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $barang = $this->createVerifiedBarang('MAXREV001', 2);
+
+        $this->actingAs($admin)->post(route('nota.store'), [
+            'tanggal_nota' => now()->toDateString(),
+            'items' => [[
+                'id_barang' => $barang->id_barang,
+                'banyaknya' => 1,
+                'diskon' => 0,
+            ]],
+        ])->assertRedirect();
+        $nota = Nota::firstOrFail();
+
+        $this->post(route('stock-opname.store'))->assertRedirect();
+        $opname = StockOpname::latest('id')->firstOrFail();
+        $this->put(route('stock-opname.update', $opname), [
+            'items' => [[
+                'id' => $opname->items()->value('id'),
+                'stok_fisik' => 2147483647,
+            ]],
+        ])->assertRedirect();
+        $this->post(route('stock-opname.confirm', $opname))->assertRedirect();
+
+        $stockBefore = (int) $barang->fresh()->stok;
+        $movementsBefore = StokMovement::count();
+        $notaBackUrl = route('nota.show', $nota);
+
+        $this->from($notaBackUrl)
+            ->delete(route('nota.destroy', $nota))
+            ->assertRedirect($notaBackUrl)
+            ->assertSessionHasErrors('stok');
+
+        $this->assertSame(2147483647, $stockBefore);
+        $this->assertSame($stockBefore, (int) $barang->fresh()->stok);
+        $this->assertSame($movementsBefore, StokMovement::count());
+        $this->assertDatabaseHas('nota', ['id_nota' => $nota->id_nota, 'deleted_at' => null]);
     }
 
     public function test_failed_purchase_cancellation_rolls_back_all_prior_reversals(): void

@@ -16,41 +16,35 @@ class AuthSecurityTest extends TestCase
 
     private array $bootstrapLockEvents = [];
 
-    private bool $bootstrapLockUnavailable = false;
-
-    protected function setUp(): void
+    private function mockMysqlBootstrapConnection(bool $lockAcquired = true, bool $lockReleased = true): void
     {
-        parent::setUp();
-
-        // SQLite does not provide MySQL advisory locks; these functions only exercise command flow.
+        $this->bootstrapLockEvents = [];
         $events = &$this->bootstrapLockEvents;
-        $unavailable = &$this->bootstrapLockUnavailable;
-        $locks = [];
-        $pdo = DB::connection()->getPdo();
 
-        $pdo->sqliteCreateFunction('GET_LOCK', function ($name, $timeout) use (&$events, &$locks, &$unavailable) {
-            $events[] = ['acquire', (string) $name, (int) $timeout];
+        $connection = \Mockery::mock(DB::connection())->makePartial();
+        $connection->shouldReceive('getDriverName')->once()->andReturn('mysql');
+        $connection->shouldReceive('selectOne')
+            ->once()
+            ->withArgs(fn (string $query, array $bindings): bool => str_contains($query, 'GET_LOCK')
+                && ($bindings[1] ?? null) === 10)
+            ->andReturnUsing(function (string $query, array $bindings) use (&$events, $lockAcquired) {
+                $events[] = ['acquire', $bindings[0], $bindings[1]];
 
-            if ($unavailable || isset($locks[$name])) {
-                return 0;
-            }
+                return (object) ['lock_acquired' => $lockAcquired ? 1 : 0];
+            });
 
-            $locks[$name] = true;
+        if ($lockAcquired) {
+            $connection->shouldReceive('selectOne')
+                ->once()
+                ->withArgs(fn (string $query, array $bindings): bool => str_contains($query, 'RELEASE_LOCK'))
+                ->andReturnUsing(function (string $query, array $bindings) use (&$events, $lockReleased) {
+                    $events[] = ['release', $bindings[0]];
 
-            return 1;
-        }, 2);
+                    return (object) ['lock_released' => $lockReleased ? 1 : 0];
+                });
+        }
 
-        $pdo->sqliteCreateFunction('RELEASE_LOCK', function ($name) use (&$events, &$locks) {
-            $events[] = ['release', (string) $name];
-
-            if (! isset($locks[$name])) {
-                return 0;
-            }
-
-            unset($locks[$name]);
-
-            return 1;
-        }, 1);
+        DB::partialMock()->shouldReceive('connection')->andReturn($connection);
     }
 
     public function test_valid_and_invalid_login_attempts_are_handled_safely(): void
@@ -148,15 +142,12 @@ class AuthSecurityTest extends TestCase
         $admin = User::where('email', 'new-admin@example.test')->firstOrFail();
         $this->assertSame('admin', $admin->role);
         $this->assertTrue(Hash::check($password, $admin->password));
-        $this->assertSame('acquire', $this->bootstrapLockEvents[0][0]);
-        $this->assertSame('release', $this->bootstrapLockEvents[1][0]);
-        $this->assertSame($this->bootstrapLockEvents[0][1], $this->bootstrapLockEvents[1][1]);
-        $this->assertSame(10, $this->bootstrapLockEvents[0][2]);
+        $this->assertCount(0, $this->bootstrapLockEvents);
     }
 
     public function test_bootstrap_does_not_create_an_admin_when_the_lock_is_unavailable(): void
     {
-        $this->bootstrapLockUnavailable = true;
+        $this->mockMysqlBootstrapConnection(lockAcquired: false);
         $password = 'New-Admin-Password-123';
 
         $this->artisan('app:bootstrap-admin')
@@ -168,9 +159,79 @@ class AuthSecurityTest extends TestCase
             ->doesntExpectOutputToContain($password)
             ->assertExitCode(1);
 
-        $this->assertDatabaseCount('users', 0);
+        $this->assertSame(0, User::count());
         $this->assertSame('acquire', $this->bootstrapLockEvents[0][0]);
         $this->assertCount(1, $this->bootstrapLockEvents);
+    }
+
+    public function test_bootstrap_releases_the_mysql_lock_even_when_release_fails(): void
+    {
+        $this->mockMysqlBootstrapConnection(lockReleased: false);
+        $password = 'New-Admin-Password-123';
+
+        $this->artisan('app:bootstrap-admin')
+            ->expectsQuestion('Admin name', 'New Admin')
+            ->expectsQuestion('Admin email', 'NEW-ADMIN@example.test')
+            ->expectsQuestion('Admin password (minimum 12 characters)', $password)
+            ->expectsQuestion('Confirm admin password', $password)
+            ->expectsOutputToContain('The bootstrap lock could not be confirmed as released.')
+            ->assertExitCode(1);
+
+        $this->assertSame('admin', User::where('email', 'new-admin@example.test')->value('role'));
+        $this->assertSame(['acquire', 'release'], array_column($this->bootstrapLockEvents, 0));
+    }
+
+    public function test_bootstrap_rejects_a_duplicate_email(): void
+    {
+        User::factory()->create([
+            'email' => 'duplicate@example.test',
+            'role' => 'kasir',
+        ]);
+        $password = 'New-Admin-Password-123';
+
+        $this->artisan('app:bootstrap-admin')
+            ->expectsQuestion('Admin name', 'New Admin')
+            ->expectsQuestion('Admin email', 'DUPLICATE@example.test')
+            ->expectsQuestion('Admin password (minimum 12 characters)', $password)
+            ->expectsQuestion('Confirm admin password', $password)
+            ->expectsOutputToContain('has already been taken')
+            ->assertExitCode(1);
+
+        $this->assertSame(1, User::count());
+        $this->assertSame('kasir', User::where('email', 'duplicate@example.test')->value('role'));
+    }
+
+    public function test_bootstrap_rejects_a_password_shorter_than_twelve_characters(): void
+    {
+        $this->artisan('app:bootstrap-admin')
+            ->expectsQuestion('Admin name', 'New Admin')
+            ->expectsQuestion('Admin email', 'new-admin@example.test')
+            ->expectsQuestion('Admin password (minimum 12 characters)', 'short-pass')
+            ->expectsQuestion('Confirm admin password', 'short-pass')
+            ->expectsOutputToContain('at least 12 characters')
+            ->assertExitCode(1);
+
+        $this->assertDatabaseCount('users', 0);
+    }
+
+    public function test_bootstrap_uses_and_releases_the_mysql_named_lock(): void
+    {
+        $this->mockMysqlBootstrapConnection();
+        $password = 'New-Admin-Password-123';
+
+        $this->artisan('app:bootstrap-admin')
+            ->expectsQuestion('Admin name', 'New Admin')
+            ->expectsQuestion('Admin email', 'NEW-ADMIN@example.test')
+            ->expectsQuestion('Admin password (minimum 12 characters)', $password)
+            ->expectsQuestion('Confirm admin password', $password)
+            ->expectsOutputToContain('Admin account created.')
+            ->assertExitCode(0);
+
+        $admin = User::where('email', 'new-admin@example.test')->firstOrFail();
+        $this->assertSame('admin', $admin->role);
+        $this->assertSame(['acquire', 'release'], array_column($this->bootstrapLockEvents, 0));
+        $this->assertSame($this->bootstrapLockEvents[0][1], $this->bootstrapLockEvents[1][1]);
+        $this->assertSame(10, $this->bootstrapLockEvents[0][2]);
     }
 
     public function test_bootstrap_command_refuses_to_change_an_existing_admin(): void

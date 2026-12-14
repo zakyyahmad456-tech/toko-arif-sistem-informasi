@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Nota;
-use App\Models\DetailNota;
-use App\Models\Customer;
-use App\Models\Pegawai;
 use App\Models\Barang;
+use App\Models\Customer;
+use App\Models\DetailNota;
+use App\Models\Nota;
+use App\Models\Pegawai;
 use App\Models\StokMovement;
 use App\Services\StockMovementReversal;
 use Illuminate\Http\Request;
@@ -62,8 +62,6 @@ class NotaController extends Controller
                 'total_jumlah_nota' => 0,
             ]);
 
-            $total = 0;
-
             foreach ($validated['items'] as $item) {
 
                 $barang = Barang::where(
@@ -71,9 +69,9 @@ class NotaController extends Controller
                     $item['id_barang']
                 )->lockForUpdate()->firstOrFail();
 
-                if (!$barang->stok_terverifikasi) {
+                if (! $barang->stok_terverifikasi) {
                     throw ValidationException::withMessages([
-                        'items' => 'Stok ' . $barang->nama_barang .
+                        'items' => 'Stok '.$barang->nama_barang.
                             ' belum diinput atau diverifikasi di Manajemen Stok.',
                     ]);
                 }
@@ -82,17 +80,18 @@ class NotaController extends Controller
 
                 if ($barang->stok < $jumlah) {
                     throw ValidationException::withMessages([
-                        'items' => 'Stok ' . $barang->nama_barang .
-                            ' tidak mencukupi. Stok tersedia: ' .
+                        'items' => 'Stok '.$barang->nama_barang.
+                            ' tidak mencukupi. Stok tersedia: '.
                             $barang->stok,
                     ]);
                 }
 
-                $diskon = (float) ($item['diskon'] ?? 0);
+                $diskon = round((float) ($item['diskon'] ?? 0), 2);
 
                 // Hitung subtotal berdasarkan harga barang di database.
-                $subtotal = ($barang->harga * $jumlah)
-                    * (1 - ($diskon / 100));
+                $hargaBarang = round((float) $barang->harga, 2);
+                $subtotal = round(($hargaBarang * $jumlah)
+                    * (1 - ($diskon / 100)), 2);
 
                 $detail = DetailNota::create([
                     'id_nota' => $nota->id_nota,
@@ -117,17 +116,15 @@ class NotaController extends Controller
                     'jumlah' => $jumlah,
                     'stok_sebelum' => $stokSebelum,
                     'stok_sesudah' => $stokSesudah,
-                    'keterangan' => 'Penjualan detail nota #' . $detail->id,
+                    'keterangan' => 'Penjualan detail nota #'.$detail->id,
                     'referensi_tipe' => 'detail_nota',
                     'referensi_id' => $detail->id,
                 ]);
 
-                $total += $subtotal;
             }
 
-            $nota->update([
-                'total_jumlah_nota' => $total,
-            ]);
+            $nota->total_jumlah_nota = $nota->detailNota()->sum('subtotal_nota');
+            $nota->save();
 
             return $nota;
         });
@@ -204,7 +201,7 @@ class NotaController extends Controller
             foreach ($details as $detail) {
                 $item = $items->get((int) $detail->getKey());
 
-                if (!$item) {
+                if (! $item) {
                     throw ValidationException::withMessages([
                         'items' => 'Detail nota berubah selama proses. Muat ulang sebelum mencoba kembali.',
                     ]);
@@ -219,8 +216,10 @@ class NotaController extends Controller
 
                 $diskon = (float) ($item['diskon'] ?? 0);
 
-                $subtotal = ($barang->harga * $jumlahBaru)
-                    * (1 - ($diskon / 100));
+                $diskon = round($diskon, 2);
+                $hargaBarang = round((float) $barang->harga, 2);
+                $subtotal = round(($hargaBarang * $jumlahBaru)
+                    * (1 - ($diskon / 100)), 2);
 
                 $detail->update([
                     'banyaknya' => $jumlahBaru,
@@ -296,7 +295,7 @@ class NotaController extends Controller
         }
 
         do {
-            $newId = 'NTA' . str_pad(
+            $newId = 'NTA'.str_pad(
                 (string) $nextNumber,
                 3,
                 '0',

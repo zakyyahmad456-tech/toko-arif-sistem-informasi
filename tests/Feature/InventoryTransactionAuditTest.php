@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Barang;
+use App\Models\DetailFaktur;
+use App\Models\DetailNota;
 use App\Models\Faktur;
 use App\Models\Nota;
 use App\Models\StockOpname;
@@ -159,6 +161,10 @@ class InventoryTransactionAuditTest extends TestCase
         $this->patch(route('faktur.confirm', $faktur))->assertRedirect();
 
         $this->assertSame(16, (int) $barang->fresh()->stok);
+        $movementsAfterConfirmation = StokMovement::count();
+        $this->patch(route('faktur.confirm', $faktur))->assertSessionHasErrors('faktur');
+        $this->assertSame(16, (int) $barang->fresh()->stok);
+        $this->assertSame($movementsAfterConfirmation, StokMovement::count());
 
         $this->post(route('nota.store'), [
             'tanggal_nota' => now()->toDateString(),
@@ -226,6 +232,139 @@ class InventoryTransactionAuditTest extends TestCase
         $this->assertSame(0, Nota::count());
         $this->assertSame(0, Faktur::count());
         $this->assertSame(0, StokMovement::count());
+    }
+
+    public function test_failed_multi_item_sale_rolls_back_earlier_stock_and_movement_changes(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $barangA = Barang::create([
+            'id_barang' => 'ROLLBACKA1',
+            'nama_barang' => 'Barang Stok Cukup',
+            'harga' => 100,
+            'stok' => 5,
+            'stok_minimum' => 0,
+            'stok_terverifikasi' => true,
+        ]);
+        $barangB = Barang::create([
+            'id_barang' => 'ROLLBACKB1',
+            'nama_barang' => 'Barang Stok Kurang',
+            'harga' => 100,
+            'stok' => 1,
+            'stok_minimum' => 0,
+            'stok_terverifikasi' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->from(route('nota.create'))
+            ->post(route('nota.store'), [
+                'tanggal_nota' => now()->toDateString(),
+                'items' => [
+                    ['id_barang' => $barangA->id_barang, 'banyaknya' => 2, 'diskon' => 0],
+                    ['id_barang' => $barangB->id_barang, 'banyaknya' => 2, 'diskon' => 0],
+                ],
+            ])
+            ->assertSessionHasErrors('items');
+
+        $this->assertSame(5, (int) $barangA->fresh()->stok);
+        $this->assertSame(1, (int) $barangB->fresh()->stok);
+        $this->assertSame(0, Nota::count());
+        $this->assertSame(0, DetailNota::count());
+        $this->assertSame(0, StokMovement::count());
+    }
+
+    public function test_sale_line_subtotals_and_totals_use_cent_precision_on_all_write_paths(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $barang = Barang::create([
+            'id_barang' => 'ROUNDSALE1',
+            'nama_barang' => 'Produk Pembulatan',
+            'harga' => 0.05,
+            'stok' => 10,
+            'stok_minimum' => 0,
+            'stok_terverifikasi' => true,
+        ]);
+
+        $this->actingAs($admin)->post(route('nota.store'), [
+            'tanggal_nota' => now()->toDateString(),
+            'items' => [
+                ['id_barang' => $barang->id_barang, 'banyaknya' => 1, 'diskon' => 10],
+                ['id_barang' => $barang->id_barang, 'banyaknya' => 1, 'diskon' => 10],
+            ],
+        ])->assertRedirect();
+
+        $nota = Nota::firstOrFail();
+        $details = $nota->detailNota()->orderBy('id')->get();
+        $this->assertSame(['0.05', '0.05'], $details
+            ->map(fn (DetailNota $detail): string => number_format((float) $detail->subtotal_nota, 2, '.', ''))
+            ->all());
+        $this->assertSame('0.10', number_format((float) $nota->total_jumlah_nota, 2, '.', ''));
+
+        $this->put(route('detail-nota.update', $details[0]), [
+            'id_nota' => $nota->id_nota,
+            'id_barang' => $barang->id_barang,
+            'banyaknya' => 1,
+            'diskon' => 10,
+        ])->assertRedirect();
+
+        $this->post(route('detail-nota.store'), [
+            'id_nota' => $nota->id_nota,
+            'id_barang' => $barang->id_barang,
+            'banyaknya' => 1,
+            'diskon' => 10,
+        ])->assertRedirect();
+
+        $this->assertSame('0.15', number_format((float) $nota->fresh()->total_jumlah_nota, 2, '.', ''));
+        $this->assertSame(7, (int) $barang->fresh()->stok);
+    }
+
+    public function test_purchase_unit_prices_and_totals_match_two_decimal_storage(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $barang = Barang::create([
+            'id_barang' => 'ROUNDPURCH',
+            'nama_barang' => 'Produk Pembelian Pecahan',
+            'harga' => 1,
+            'stok' => 0,
+            'stok_minimum' => 0,
+            'stok_terverifikasi' => true,
+        ]);
+        $items = [
+            ['id_barang' => $barang->id_barang, 'quantity' => 3, 'harga_satuan' => 0.015],
+            ['id_barang' => $barang->id_barang, 'quantity' => 3, 'harga_satuan' => 0.015],
+        ];
+
+        $this->actingAs($admin)->post(route('faktur.store'), [
+            'no_faktur' => 'PURCHASE-ROUND-001',
+            'tanggal_faktur' => now()->toDateString(),
+            'items' => $items,
+        ])->assertRedirect();
+
+        $faktur = Faktur::firstOrFail();
+        $details = $faktur->detailFaktur()->orderBy('id')->get();
+        $this->assertSame(['0.02', '0.02'], $details
+            ->map(fn (DetailFaktur $detail): string => number_format((float) $detail->harga_beli, 2, '.', ''))
+            ->all());
+        $this->assertSame(['0.06', '0.06'], $details
+            ->map(fn (DetailFaktur $detail): string => number_format((float) $detail->subtotal_faktur, 2, '.', ''))
+            ->all());
+        $this->assertSame('0.12', number_format((float) $faktur->total_jumlah_faktur, 2, '.', ''));
+
+        $this->post(route('detail-faktur.store'), [
+            'id_faktur' => $faktur->id_faktur,
+            'id_barang' => $barang->id_barang,
+            'quantity' => 3,
+            'harga_beli' => 0.015,
+        ])->assertRedirect();
+
+        $this->put(route('detail-faktur.update', $details[0]), [
+            'id_faktur' => $faktur->id_faktur,
+            'id_barang' => $barang->id_barang,
+            'quantity' => 3,
+            'harga_beli' => 0.015,
+        ])->assertRedirect();
+
+        $this->assertSame('0.18', number_format((float) $faktur->fresh()->total_jumlah_faktur, 2, '.', ''));
+        $this->assertSame(0, (int) $barang->fresh()->stok);
     }
 
     public function test_cashiers_cannot_access_administration_routes_and_guests_cannot_access_internal_pages(): void

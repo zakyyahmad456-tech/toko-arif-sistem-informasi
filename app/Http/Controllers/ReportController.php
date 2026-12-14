@@ -170,6 +170,7 @@ class ReportController extends Controller
 
         if ($type === 'pembelian') {
             $query = Faktur::query()
+                ->where('status', 'confirmed')
                 ->whereBetween('tanggal_faktur', [$start->toDateString(), $end->toDateString()])
                 ->with('supplier:id_supplier,nama_supplier')
                 ->withSum('detailFaktur as jumlah_barang', 'quantity')
@@ -186,6 +187,7 @@ class ReportController extends Controller
                         ->join('faktur', 'faktur.id_faktur', '=', 'detail_faktur.id_faktur')
                         ->whereNull('detail_faktur.deleted_at')
                         ->whereNull('faktur.deleted_at')
+                        ->where('faktur.status', 'confirmed')
                         ->whereBetween('faktur.tanggal_faktur', [$start->toDateString(), $end->toDateString()])
                         ->sum('detail_faktur.quantity'),
                 ],

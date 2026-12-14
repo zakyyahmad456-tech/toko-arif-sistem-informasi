@@ -37,8 +37,11 @@
                     </form>
                 @endif
                 @if($faktur->file_faktur)
-                    <a href="{{ Storage::url($faktur->file_faktur) }}" target="_blank" class="btn btn-primary btn-sm">
+                    <a href="{{ route('faktur.file', $faktur) }}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
                         Lihat File Faktur
+                    </a>
+                    <a href="{{ route('faktur.file.download', $faktur) }}" class="btn btn-secondary btn-sm">
+                        Unduh File
                     </a>
                     @unless($faktur->isLocked())
                     <form action="{{ route('faktur.delete-file', $faktur) }}" method="POST"

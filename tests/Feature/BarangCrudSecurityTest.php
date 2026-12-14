@@ -128,6 +128,40 @@ class BarangCrudSecurityTest extends TestCase
         $this->assertDatabaseHas('stok_movements', ['id' => $movement->id]);
     }
 
+    public function test_barang_with_soft_deleted_legacy_transaction_details_cannot_be_deleted(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $barang = Barang::create([
+            'id_barang' => 'SAFE008',
+            'nama_barang' => 'Barang Riwayat Lama',
+            'harga' => 10000,
+        ]);
+        $nota = Nota::create([
+            'id_nota' => 'NTA902',
+            'tanggal_nota' => now()->toDateString(),
+            'total_jumlah_nota' => 10000,
+        ]);
+        $detail = DetailNota::create([
+            'id_nota' => $nota->id_nota,
+            'id_barang' => $barang->id_barang,
+            'banyaknya' => 1,
+            'diskon' => 0,
+            'subtotal_nota' => 10000,
+        ]);
+        $detail->delete();
+        $nota->delete();
+
+        $this->actingAs($admin)
+            ->from(route('barang.index'))
+            ->delete(route('barang.destroy', $barang))
+            ->assertRedirect(route('barang.index'))
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('barang', ['id_barang' => $barang->id_barang]);
+        $this->assertSoftDeleted('detail_nota', ['id' => $detail->id]);
+        $this->assertSoftDeleted('nota', ['id_nota' => $nota->id_nota]);
+    }
+
     public function test_cashier_cannot_access_barang_crud_routes(): void
     {
         $cashier = User::factory()->create(['role' => 'kasir']);

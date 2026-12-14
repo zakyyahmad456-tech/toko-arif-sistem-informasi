@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Barang;
 use App\Models\DetailNota;
 use App\Models\Nota;
-use App\Models\Barang;
 use App\Models\StokMovement;
 use App\Services\StockMovementReversal;
 use Illuminate\Http\Request;
@@ -47,7 +47,7 @@ class DetailNotaController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (!$barang->stok_terverifikasi) {
+            if (! $barang->stok_terverifikasi) {
                 throw ValidationException::withMessages([
                     'id_barang' => 'Stok barang belum diverifikasi. Verifikasi stok terlebih dahulu sebelum melakukan penjualan.',
                 ]);
@@ -57,15 +57,16 @@ class DetailNotaController extends Controller
 
             if ($barang->stok < $jumlah) {
                 throw ValidationException::withMessages([
-                    'banyaknya' => 'Stok tidak mencukupi. Stok tersedia: ' . $barang->stok,
+                    'banyaknya' => 'Stok tidak mencukupi. Stok tersedia: '.$barang->stok,
                 ]);
             }
 
             $stokSebelum = $barang->stok;
             $stokSesudah = $stokSebelum - $jumlah;
 
-            $diskon = $validated['diskon'] ?? 0;
-            $subtotal = ($barang->harga * $jumlah) * (1 - $diskon / 100);
+            $diskon = round((float) ($validated['diskon'] ?? 0), 2);
+            $hargaBarang = round((float) $barang->harga, 2);
+            $subtotal = round(($hargaBarang * $jumlah) * (1 - $diskon / 100), 2);
 
             $detail = DetailNota::create([
                 'id_nota' => $validated['id_nota'],
@@ -85,7 +86,7 @@ class DetailNotaController extends Controller
                 'jumlah' => $jumlah,
                 'stok_sebelum' => $stokSebelum,
                 'stok_sesudah' => $stokSesudah,
-                'keterangan' => 'Penjualan detail nota #' . $detail->id,
+                'keterangan' => 'Penjualan detail nota #'.$detail->id,
                 'referensi_tipe' => 'detail_nota',
                 'referensi_id' => $detail->id,
             ]);
@@ -152,7 +153,7 @@ class DetailNotaController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (!$notas->has($detail->id_nota)) {
+            if (! $notas->has($detail->id_nota)) {
                 throw ValidationException::withMessages([
                     'id_nota' => 'Detail nota berubah selama proses. Muat ulang sebelum mencoba kembali.',
                 ]);
@@ -167,8 +168,9 @@ class DetailNotaController extends Controller
             );
 
             // Hitung ulang harga berdasarkan harga barang saat ini.
-            $diskon = $validated['diskon'] ?? 0;
-            $subtotal = ($barangBaru->harga * $jumlah) * (1 - $diskon / 100);
+            $diskon = round((float) ($validated['diskon'] ?? 0), 2);
+            $hargaBarang = round((float) $barangBaru->harga, 2);
+            $subtotal = round(($hargaBarang * $jumlah) * (1 - $diskon / 100), 2);
 
             $detail->update([
                 'id_nota' => $validated['id_nota'],

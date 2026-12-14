@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Pegawai;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class PegawaiController extends Controller
 {
     public function index()
     {
         $pegawais = Pegawai::paginate(8);
+
         return view('Pegawai.Index', compact('pegawais'));
     }
 
@@ -20,11 +22,12 @@ class PegawaiController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'nama_pegawai' => 'required|string|max:100',
         ]);
 
-        Pegawai::create($request->all());
+        Pegawai::create($validated);
+
         return redirect()->route('pegawai.index')->with('success', 'Pegawai berhasil ditambahkan!');
     }
 
@@ -40,17 +43,38 @@ class PegawaiController extends Controller
 
     public function update(Request $request, Pegawai $pegawai)
     {
-        $request->validate([
+        $validated = $request->validate([
             'nama_pegawai' => 'required|string|max:100',
         ]);
 
-        $pegawai->update($request->all());
+        $pegawai->update($validated);
+
         return redirect()->route('pegawai.index')->with('success', 'Pegawai berhasil diperbarui!');
     }
 
     public function destroy(Pegawai $pegawai)
     {
-        $pegawai->delete();
+        $hasHistory = DB::transaction(function () use ($pegawai) {
+            $pegawai = Pegawai::whereKey($pegawai->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (
+                $pegawai->nota()->withTrashed()->exists()
+                || $pegawai->faktur()->withTrashed()->exists()
+            ) {
+                return true;
+            }
+
+            $pegawai->delete();
+
+            return false;
+        });
+
+        if ($hasHistory) {
+            return back()->with('error', 'Pegawai tidak dapat dihapus karena masih memiliki riwayat transaksi.');
+        }
+
         return redirect()->route('pegawai.index')->with('success', 'Pegawai berhasil dihapus!');
     }
 }

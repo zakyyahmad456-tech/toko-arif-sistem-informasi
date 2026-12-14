@@ -97,8 +97,17 @@ Route::middleware('auth')->group(function () {
         // Faktur Pembelian
         Route::get('faktur/{faktur}/print', [Fakturcontroller::class, 'print'])->name('faktur.print');
         Route::patch('faktur/{faktur}/confirm', [Fakturcontroller::class, 'confirm'])->name('faktur.confirm');
-        Route::post('faktur/{faktur}/upload', [Fakturcontroller::class, 'upload'])->name('faktur.upload');
-        Route::delete('faktur/{faktur}/delete-file', [Fakturcontroller::class, 'deleteFile'])->name('faktur.delete-file');
+        Route::post('faktur/{faktur}/upload', [Fakturcontroller::class, 'upload'])
+            ->middleware('lock.transaction')
+            ->name('faktur.upload');
+        Route::delete('faktur/{faktur}/delete-file', [Fakturcontroller::class, 'deleteFile'])
+            ->middleware('lock.transaction')
+            ->name('faktur.delete-file');
+        Route::get('faktur/{faktur}/file', [Fakturcontroller::class, 'file'])->name('faktur.file');
+        Route::get('faktur/{faktur}/file/download', [Fakturcontroller::class, 'downloadFile'])->name('faktur.file.download');
+        Route::get('storage/faktur/{path}', [Fakturcontroller::class, 'legacyFile'])
+            ->where('path', '.*')
+            ->name('faktur.file.legacy');
 
         Route::resource('faktur', Fakturcontroller::class)
             ->except(['edit', 'update', 'destroy']);

@@ -176,6 +176,37 @@ class ReportTest extends TestCase
         ]))->assertSessionHasErrors('tanggal_selesai');
     }
 
+    public function test_purchase_reports_exclude_draft_invoices_until_they_are_confirmed(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-10 12:00:00'));
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $barang = $this->createBarang('REPORT003', 'Produk Pembelian');
+        $this->createPurchase('REPORTP100', 'REPORT-INV-100', '2026-12-05', 2000, [
+            [$barang, 2, 2000],
+        ]);
+        $draft = $this->createPurchase('REPORTP101', 'REPORT-INV-101', '2026-12-06', 9000, [
+            [$barang, 3, 9000],
+        ]);
+        $draft->update(['status' => 'draft']);
+
+        $this->actingAs($admin)
+            ->get(route('reports.index', [
+                'jenis' => 'pembelian',
+                'tanggal_mulai' => '2026-12-01',
+                'tanggal_selesai' => '2026-12-10',
+            ]))
+            ->assertOk()
+            ->assertViewHas('report', function (array $report): bool {
+                $this->assertSame(2000.0, $report['summary']['total']);
+                $this->assertSame(1, $report['summary']['transaksi']);
+                $this->assertSame(2, $report['summary']['kuantitas']);
+
+                return true;
+            })
+            ->assertDontSee('REPORTP101');
+    }
+
     private function createBarang(string $id, string $name): Barang
     {
         return Barang::create([

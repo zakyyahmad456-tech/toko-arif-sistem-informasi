@@ -47,23 +47,35 @@ class BootstrapAdmin extends Command
         }
 
         $connection = DB::connection();
-        $lockName = 'toko_arif_bootstrap_'.substr(hash('sha256', $connection->getDatabaseName()), 0, 32);
+        $driver = $connection->getDriverName();
+        $usesNamedLock = in_array($driver, ['mysql', 'mariadb'], true);
 
-        try {
-            $lock = $connection->selectOne(
-                'SELECT GET_LOCK(?, ?) AS lock_acquired',
-                [$lockName, 10],
-            );
-        } catch (QueryException) {
-            $this->error('Unable to acquire the bootstrap lock. No account was changed.');
+        if (! $usesNamedLock && $driver !== 'sqlite') {
+            $this->error('Admin bootstrap is supported only with MySQL, MariaDB or SQLite.');
 
             return self::FAILURE;
         }
 
-        if ((int) ($lock->lock_acquired ?? 0) !== 1) {
-            $this->error('Unable to acquire the bootstrap lock. No account was changed.');
+        $lockName = '';
+        if ($usesNamedLock) {
+            $lockName = 'toko_arif_bootstrap_'.substr(hash('sha256', $connection->getDatabaseName()), 0, 32);
 
-            return self::FAILURE;
+            try {
+                $lock = $connection->selectOne(
+                    'SELECT GET_LOCK(?, ?) AS lock_acquired',
+                    [$lockName, 10],
+                );
+            } catch (QueryException) {
+                $this->error('Unable to acquire the bootstrap lock. No account was changed.');
+
+                return self::FAILURE;
+            }
+
+            if ((int) ($lock->lock_acquired ?? 0) !== 1) {
+                $this->error('Unable to acquire the bootstrap lock. No account was changed.');
+
+                return self::FAILURE;
+            }
         }
 
         $created = false;
@@ -71,6 +83,7 @@ class BootstrapAdmin extends Command
         $releaseFailed = false;
 
         try {
+            // SQLite has no advisory lock; its single-writer transaction and this recheck prevent duplicate admins.
             $created = $connection->transaction(function () use ($name, $email, $password) {
                 if (User::where('role', 'admin')->exists() || User::where('email', $email)->exists()) {
                     return false;
@@ -85,17 +98,19 @@ class BootstrapAdmin extends Command
 
                 return true;
             });
-        } catch (QueryException) {
+        } catch (\PDOException) {
             $creationFailed = true;
         } finally {
-            try {
-                $release = $connection->selectOne(
-                    'SELECT RELEASE_LOCK(?) AS lock_released',
-                    [$lockName],
-                );
-                $releaseFailed = (int) ($release->lock_released ?? 0) !== 1;
-            } catch (QueryException) {
-                $releaseFailed = true;
+            if ($usesNamedLock) {
+                try {
+                    $release = $connection->selectOne(
+                        'SELECT RELEASE_LOCK(?) AS lock_released',
+                        [$lockName],
+                    );
+                    $releaseFailed = (int) ($release->lock_released ?? 0) !== 1;
+                } catch (QueryException) {
+                    $releaseFailed = true;
+                }
             }
         }
 
